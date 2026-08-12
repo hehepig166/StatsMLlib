@@ -3,6 +3,8 @@ import Mathlib.Analysis.InnerProductSpace.PiL2
 import Mathlib.Algebra.BigOperators.Fin
 import Mathlib.Data.Fin.Tuple.Basic
 import Mathlib.Topology.MetricSpace.HausdorffDistance
+import Mathlib.MeasureTheory.Constructions.Pi
+import Mathlib.MeasureTheory.Integral.Prod
 
 /-!
 # Talagrand's Convex-Distance Inequality
@@ -18,6 +20,7 @@ on finite discrete product probability spaces.
 -/
 
 open Set
+open MeasureTheory
 
 noncomputable section
 
@@ -595,3 +598,72 @@ by
       apply Real.exp_le_exp.mpr
       nlinarith
     exact h_exp
+
+/-! ## Main Theorem: Measure Decomposition (Blueprint Item 60.1) -/
+
+/-- `(last_coord, prefix) ↦ Fin.snoc prefix last_coord` as a `MeasurableEquiv`. -/
+def snocME {n : ℕ} (Ω : Fin (n+1) → Type*) [∀ i, MeasurableSpace (Ω i)] :
+    (Ω (Fin.last n) × ((i : Fin n) → Ω (Fin.castSucc i))) ≃ᵐ ((i : Fin (n+1)) → Ω i) where
+  toFun := fun ⟨ω, x⟩ => Fin.snoc x ω
+  invFun := fun f => (f (Fin.last n), fun i => f (Fin.castSucc i))
+  left_inv := by intro ⟨ω, x⟩; ext <;> simp
+  right_inv := by
+    intro f; ext i
+    refine Fin.lastCases (by simp) (fun j => by simp) i
+  measurable_toFun := by
+    apply measurable_pi_iff.mpr
+    intro i
+    refine Fin.lastCases ?_ (fun j => ?_) i
+    · simp; exact measurable_fst
+    · simp; exact (measurable_pi_apply j).comp measurable_snd
+  measurable_invFun := by
+    refine Measurable.prod ?_ ?_
+    · exact measurable_pi_apply (Fin.last n)
+    · exact measurable_pi_iff.mpr (fun i => measurable_pi_apply (Fin.castSucc i))
+
+/-- Fubini for product measures under `Fin.snoc` decomposition.
+For a product measure `μ = ⊗_{i=0}^n μ_i`, integration against `μ` equals
+iterated integration: first over the prefix (first n coordinates) with respect to
+the product of the first n marginals, then over the last coordinate. -/
+theorem measure_pi_snoc_decomposition {n : ℕ} {Ω : Fin (n+1) → Type*}
+    [∀ i, MeasurableSpace (Ω i)] (μ : (i : Fin (n+1)) → Measure (Ω i))
+    [∀ i, SigmaFinite (μ i)]
+    (f : ((i : Fin (n+1)) → Ω i) → ℝ) (hf : Integrable f (Measure.pi μ)) :
+    ∫ x, f x ∂(Measure.pi μ) =
+    ∫ ω, ∫ x, f (Fin.snoc x ω) ∂(Measure.pi (fun i : Fin n => μ (Fin.castSucc i))) ∂(μ (Fin.last n)) := by
+  let e := snocME Ω
+  let ν := (μ (Fin.last n)).prod (Measure.pi (fun i : Fin n => μ (Fin.castSucc i)))
+  -- Step 1: e is measure-preserving from ν to Measure.pi μ
+  have h_map_eq : Measure.map e ν = Measure.pi μ := by
+    apply (Measure.pi_eq (fun s hs => ?_)).symm
+    have h_preimage : e ⁻¹' (pi univ s) = (s (Fin.last n)) ×ˢ (pi univ (fun i : Fin n => s (Fin.castSucc i))) := by
+      ext ⟨ω, x⟩
+      dsimp [e, snocME]
+      constructor
+      · intro h
+        refine ⟨?_, ?_⟩
+        · simpa [Fin.snoc_last] using h (Fin.last n)
+        · intro i; simpa [Fin.snoc_castSucc] using h (Fin.castSucc i)
+      · intro ⟨h_last, h_cast⟩ i
+        refine Fin.lastCases (by simpa [Fin.snoc_last] using h_last)
+          (fun j => by simpa [Fin.snoc_castSucc] using h_cast j) i
+    rw [Measure.map_apply e.measurable (MeasurableSet.univ_pi (fun i => hs i)), h_preimage]
+    rw [Measure.prod_prod (s (Fin.last n)) (pi univ (fun i : Fin n => s (Fin.castSucc i)))]
+    rw [show (Measure.pi (fun i : Fin n => μ (Fin.castSucc i))) (pi univ (fun i : Fin n => s (Fin.castSucc i))) =
+      ∏ i : Fin n, (μ (Fin.castSucc i)) (s (Fin.castSucc i)) from
+      Measure.pi_pi (fun i : Fin n => μ (Fin.castSucc i)) (fun i : Fin n => s (Fin.castSucc i))]
+    rw [Fin.prod_univ_castSucc, mul_comm]
+  have h_mp : MeasurePreserving e ν (Measure.pi μ) := ⟨e.measurable, h_map_eq⟩
+  -- Step 2: Rewrite integral using integral_map_equiv (which does the change-of-variables)
+  calc
+    ∫ x, f x ∂(Measure.pi μ) = ∫ x, f x ∂(Measure.map e ν) := by rw [h_map_eq]
+    _ = ∫ p, f (e p) ∂ν := by rw [integral_map_equiv e f]
+    _ = ∫ p : Ω (Fin.last n) × ((i : Fin n) → Ω (Fin.castSucc i)),
+          f (Fin.snoc p.2 p.1) ∂ν := by simp [e, snocME]
+    _ = ∫ ω, ∫ x, f (Fin.snoc x ω) ∂(Measure.pi (fun i : Fin n => μ (Fin.castSucc i))) ∂(μ (Fin.last n)) := by
+      have h_int : Integrable (fun (p : Ω (Fin.last n) × ((i : Fin n) → Ω (Fin.castSucc i))) =>
+          f (Fin.snoc p.2 p.1)) ν := by
+        -- h_mp.integrable_comp_of_integrable hf : Integrable (f ∘ e) ν
+        have h_int' := h_mp.integrable_comp_of_integrable hf
+        simpa [e, snocME, Function.comp_def] using h_int'
+      rw [integral_prod _ h_int]
