@@ -5,6 +5,7 @@ Authors: Yuanhe Zhang, Jason D. Lee, Fanghui Liu
 -/
 import Mathlib.Analysis.Convex.Hull
 import Mathlib.Analysis.InnerProductSpace.PiL2
+import Mathlib.Topology.MetricSpace.HausdorffDistance
 
 /-!
 # Talagrand's Convex-Distance Inequality
@@ -33,3 +34,12 @@ def mismatchVector {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
 def convexMismatchSet {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
     (x : (i : Fin n) → Ω i) (A : Set ((i : Fin n) → Ω i)) : Set (EuclideanSpace ℝ (Fin n)) :=
   convexHull ℝ (mismatchVector x '' A)
+
+/-- The convex distance from `x` to `A`.
+Defined as the infimum distance from the origin to the convex hull
+of mismatch vectors from `x` to points in `A`.
+When `A` is empty, `convexMismatchSet x A` is empty and
+`Metric.infDist` returns `0` (mathlib convention: infimum over empty set is 0). -/
+def convexDistance {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
+    (x : (i : Fin n) → Ω i) (A : Set ((i : Fin n) → Ω i)) : ℝ :=
+  Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) (convexMismatchSet x A)
