@@ -1526,3 +1526,393 @@ theorem measure_decomposition_S {n : ℕ} {Ω : Fin (n+1) → Type*}
     _ = ∫ ω, x_sec ω ∂(μ (Fin.last n)) := by
       refine integral_congr_ae (ae_of_all (μ (Fin.last n)) hInner)
     _ = ∑ ω, q ω * x_sec ω := hOuter
+
+/-! ## Main Theorem: Talagrand's Convex-Distance Inequality (Blueprint Item 60.10) -/
+
+/-- Exponent algebra for the real exponential: `(exp a) ^ C = exp (C * a)`. -/
+lemma Real.exp_rpow (a : ℝ) (C : ℝ) : (Real.exp a) ^ C = Real.exp (C * a) := by
+  rw [Real.rpow_def_of_pos (Real.exp_pos a) C, Real.log_exp a, mul_comm]
+
+/-- The singleton masses of a probability measure on a finite type sum to one:
+`∑ x, (μ {x}).toReal = 1`. -/
+lemma sum_pointMasses_eq_one {α : Type*} [MeasurableSpace α] [Fintype α]
+    [MeasurableSingletonClass α] {μ : Measure α} [IsProbabilityMeasure μ] :
+    ∑ x : α, (μ {x}).toReal = 1 := by
+  calc
+    ∑ x : α, (μ {x}).toReal = ∑ x : α, μ.real {x} := by simp [MeasureTheory.measureReal_def]
+    _ = μ.real ((Finset.univ : Finset α) : Set α) := by
+      simp [MeasureTheory.sum_measureReal_singleton]
+    _ = (μ Set.univ).toReal := by simp [MeasureTheory.measureReal_def]
+    _ = 1 := by simp
+
+/-- **Talagrand's convex-distance inequality** — the main theorem of the project
+(Blueprint item 60.10).
+
+Let `Ω = ∏ᵢ Ωᵢ` be a finite product of finite probability spaces `(Ωᵢ, μᵢ)` with
+product measure `μ = Measure.pi μi`. For any nonempty set `A ⊆ Ω`,
+
+`μ(A) * ∫_Ω exp(d_A(x)² / 4) dμ(x) ≤ 1`,
+
+where `d_A(x) = convexDistance x A` is the convex distance from `x` to `A`
+(the distance from the origin to the convex hull of the mismatch vectors `v(x, y)`
+for `y ∈ A`). Equivalently, `∫_Ω exp(d_A(x)² / 4) dμ(x) ≤ 1 / μ(A)`.
+
+The proof is by induction on the dimension `n`:
+
+* **Base case `n = 0`:** the product space is a subsingleton, `d_A(x) = 0` at its
+  unique point (by `convexDistance_zero_of_mem`), so the integral equals `1` and
+  the claim reduces to `μ(A) ≤ 1`.
+* **Inductive step `n → n + 1`:** write `Ω ≃ Ω_prefix × Ω_last` via `Fin.snoc`, with
+  prefix measure `P` and last-coordinate measure `μ_last`. Let `B = projectionSet A`
+  be the projection of `A` onto `Ω_prefix` and `A_ω = sectionSet A ω` the section
+  over `ω : Ω_last`. Fubini (`measure_pi_snoc_decomposition`, item 60.1) rewrites
+  the integral over `Ω` as a weighted sum `∑_ω q ω * I ω` of the inner integrals
+  `I ω = ∫_x exp(d_A(snoc x ω)² / 4) dP`, with `q ω = (μ_last {ω}).toReal`.
+  For each `ω` with nonempty section and each `t ∈ [0, 1]`, the geometric recursion
+  (`convexDistance_recursion`, item 40.5) gives the pointwise bound
+
+  `exp(d_A(x, ω)² / 4) ≤ exp((1-t)² / 4) * exp(d_B(x)²/4)^(1-t) * exp(d_{A_ω}(x)²/4)^t`,
+
+  which is integrated (Hölder interpolation, `exp_holder`, item 60.5) to
+
+  `I ω ≤ exp((1-t)² / 4) * J_B^(1-t) * J_{A_ω}^t`,
+
+  where `J_B ≤ 1/Y` and `J_{A_ω} ≤ 1/x_ω` by the induction hypothesis applied to
+  `B` and to `A_ω` (here `Y = (P B).toReal` and `x_ω = (P A_ω).toReal`). Since the
+  choice of `t ∈ [0, 1]` is free, this yields
+
+  `I ω ≤ exp((1-t)² / 4) * Y^(t-1) * x_ω^(-t)` whenever `x_ω > 0`,
+
+  while the two-valued bound `scalar_optimization_two_valued` covers the empty
+  sections: `I ω ≤ exp(1/4) / Y` whenever `x_ω = 0`. The final algebraic assembly
+  (`talagrand_algebraic_assembly`, item 60.8, which internally optimizes over `t`
+  via `talagrand_real_variable_lemma`, item 60.7), combined with the measure
+  decomposition `S = μ(A).toReal = ∑_ω q ω * x_ω` (`measure_decomposition_S`,
+  item 60.12) and the monotonicity `S ≤ Y`, closes the induction:
+  `S * ∑_ω q ω * I ω ≤ 1`. -/
+theorem talagrand_convexDistance {n : ℕ} {Ω : Fin n → Type*}
+    [∀ i, MeasurableSpace (Ω i)] [∀ i, Fintype (Ω i)] [∀ i, MeasurableSingletonClass (Ω i)]
+    [∀ i, DecidableEq (Ω i)]
+    {μ : (i : Fin n) → Measure (Ω i)} [∀ i, IsProbabilityMeasure (μ i)]
+    (A : Set ((i : Fin n) → Ω i)) (hA : A.Nonempty) :
+    (Measure.pi μ A).toReal * (∫ x, Real.exp ((convexDistance x A) ^ 2 / 4) ∂(Measure.pi μ)) ≤ 1 := by
+  induction n with
+  | zero =>
+    haveI : IsEmpty (Fin 0) := Fin.isEmpty
+    have h_cd_zero : ∀ x : ((i : Fin 0) → Ω i), convexDistance x A = 0 := by
+      intro x
+      have hx : x = hA.some := Subsingleton.elim _ _
+      rw [hx]; exact convexDistance_zero_of_mem hA.some A hA.choose_spec
+    have h_int : (∫ x : ((i : Fin 0) → Ω i), Real.exp ((convexDistance x A) ^ 2 / 4)
+        ∂(Measure.pi μ)) = 1 := by
+      calc
+        (∫ x : ((i : Fin 0) → Ω i), Real.exp ((convexDistance x A) ^ 2 / 4) ∂(Measure.pi μ))
+            = (∫ x : ((i : Fin 0) → Ω i), (1 : ℝ) ∂(Measure.pi μ)) := by
+          refine integral_congr_ae (ae_of_all _ (fun x => ?_)); simp [h_cd_zero x]
+        _ = (Measure.pi μ Set.univ).toReal := by simp [integral_const]
+        _ = 1 := by
+          have h_prob : IsProbabilityMeasure (Measure.pi μ) := by infer_instance
+          simp [h_prob.measure_univ]
+    have h_probA_le_one : (Measure.pi μ A).toReal ≤ 1 := by
+      have h_prob : IsProbabilityMeasure (Measure.pi μ) := by infer_instance
+      have h_le_one : Measure.pi μ A ≤ (1 : ENNReal) :=
+        (measure_mono (Set.subset_univ _)).trans_eq h_prob.measure_univ
+      simpa [ENNReal.toReal_one] using ENNReal.toReal_mono ENNReal.one_ne_top h_le_one
+    calc
+      (Measure.pi μ A).toReal *
+          (∫ x : ((i : Fin 0) → Ω i), Real.exp ((convexDistance x A) ^ 2 / 4) ∂(Measure.pi μ))
+          = (Measure.pi μ A).toReal * (1 : ℝ) := by rw [h_int]
+      _ = (Measure.pi μ A).toReal := by simp
+      _ ≤ 1 := h_probA_le_one
+  | succ n ih =>
+    -- Decompose Ω^{(n+1)} ≃ Ω_prefix × Ω_last
+    let Ω_prefix : Type _ := (i : Fin n) → Ω (Fin.castSucc i)
+    let Ω_last := Ω (Fin.last n)
+    let P : Measure Ω_prefix := Measure.pi (fun i : Fin n => μ (Fin.castSucc i))
+    let μ_last := μ (Fin.last n)
+
+    haveI : SigmaFinite P := by
+      haveI : IsProbabilityMeasure P := by infer_instance
+      infer_instance
+    haveI : SigmaFinite μ_last := by
+      haveI : IsProbabilityMeasure μ_last := by infer_instance
+      infer_instance
+
+    let f : ((i : Fin (n+1)) → Ω i) → ℝ := fun z =>
+      Real.exp ((convexDistance z A) ^ 2 / 4)
+    have hf_int : Integrable f (Measure.pi μ) := Integrable.of_finite
+
+    -- Fubini (Blueprint 60.1)
+    have h_fubini : (∫ z : ((i : Fin (n+1)) → Ω i), f z ∂(Measure.pi μ)) =
+        ∫ ω : Ω_last, ∫ x : Ω_prefix, f (Fin.snoc x ω) ∂P ∂μ_last := by
+      rw [measure_pi_snoc_decomposition μ f hf_int]
+
+    -- Projection B (Blueprint 20.40)
+    let B : Set Ω_prefix := projectionSet A
+    have hB_nonempty : B.Nonempty := by
+      rcases hA with ⟨z, hz⟩
+      refine ⟨fun i => z (Fin.castSucc i), z (Fin.last n), ?_⟩
+      have hz_snoc : Fin.snoc (fun i => z (Fin.castSucc i)) (z (Fin.last n)) = z := by
+        ext i; refine Fin.lastCases (by simp) (fun j => by simp) i
+      rw [hz_snoc]; exact hz
+
+    -- IH applied to B
+    let J_B := ∫ x : Ω_prefix, Real.exp ((convexDistance x B) ^ 2 / 4) ∂P
+    let Y := (P B).toReal
+    have h_ih_B : Y * J_B ≤ 1 := by
+      simpa [Y, J_B, P] using ih B hB_nonempty
+    have hY_nonneg : 0 ≤ Y := ENNReal.toReal_nonneg
+    have hJ_B_nonneg : 0 ≤ J_B := by
+      dsimp [J_B]
+      exact integral_nonneg (fun x => le_of_lt (Real.exp_pos ((convexDistance x B) ^ 2 / 4)))
+
+    -- Total mass S = μ(A).toReal
+    let S := (Measure.pi μ A).toReal
+    have hS_nonneg : 0 ≤ S := ENNReal.toReal_nonneg
+
+    -- Per-ω constants
+    let q (ω : Ω_last) : ℝ := (μ_last {ω}).toReal
+    let x_sec (ω : Ω_last) : ℝ := (P (sectionSet A ω)).toReal
+    have hq_nonneg (ω : Ω_last) : 0 ≤ q ω := ENNReal.toReal_nonneg
+    have hx_sec_nonneg (ω : Ω_last) : 0 ≤ x_sec ω := ENNReal.toReal_nonneg
+    have hx_sec_le_Y (ω : Ω_last) : x_sec ω ≤ Y := by
+      dsimp [x_sec, Y]
+      refine ENNReal.toReal_mono (measure_ne_top _ _) (measure_mono ?_)
+      dsimp [sectionSet, B, projectionSet]
+      intro x hx
+      exact ⟨ω, hx⟩
+
+    -- Per-ω inner integrals I ω = ∫_x f(snoc x ω) dP
+    let I (ω : Ω_last) : ℝ := ∫ x : Ω_prefix, f (Fin.snoc x ω) ∂P
+    have hI_nonneg (ω : Ω_last) : 0 ≤ I ω := by
+      dsimp [I]
+      exact integral_nonneg (fun x =>
+        le_of_lt (Real.exp_pos ((convexDistance (Fin.snoc x ω) A) ^ 2 / 4)))
+
+    -- Section integrals J_ω and IH for sections
+    let J_sec (ω : Ω_last) : ℝ :=
+      ∫ x : Ω_prefix, Real.exp ((convexDistance x (sectionSet A ω)) ^ 2 / 4) ∂P
+    have hJ_sec_nonneg (ω : Ω_last) : 0 ≤ J_sec ω := by
+      dsimp [J_sec]
+      exact integral_nonneg (fun x =>
+        le_of_lt (Real.exp_pos ((convexDistance x (sectionSet A ω)) ^ 2 / 4)))
+    have h_ih_sec (ω : Ω_last) (h_sec : (sectionSet A ω).Nonempty) :
+        x_sec ω * J_sec ω ≤ 1 := by
+      simpa [x_sec, J_sec, P] using ih (sectionSet A ω) h_sec
+
+    -- Integral over ω as finite sum (Fintype)
+    have h_integral_eq_sum :
+        (∫ ω : Ω_last, (∫ x : Ω_prefix, f (Fin.snoc x ω) ∂P) ∂μ_last) =
+          ∑ ω : Ω_last, q ω * (∫ x : Ω_prefix, f (Fin.snoc x ω) ∂P) := by
+      simpa [q, smul_eq_mul, MeasureTheory.measureReal_def, mul_comm] using
+        integral_fintype (μ := μ_last)
+          (f := fun (ω : Ω_last) => (∫ x : Ω_prefix, f (Fin.snoc x ω) ∂P))
+
+    -- Rewrite the Fubini result using the sum representation
+    have h_integral : (∫ x : ((i : Fin (n+1)) → Ω i), f x ∂(Measure.pi μ)) =
+        ∑ ω : Ω_last, q ω * I ω := by
+      rw [h_fubini, h_integral_eq_sum]
+
+    -- q_ω sum to 1 (probability measure)
+    have hq_sum : ∑ ω : Ω_last, q ω = 1 := by
+      simpa [q] using (sum_pointMasses_eq_one (μ := μ_last))
+
+    -- S = Σ_ω q_ω · x_ω (measure decomposition, Blueprint 60.12)
+    have hS_eq_sum : S = ∑ ω : Ω_last, q ω * x_sec ω := by
+      simpa [S, q, x_sec, P, μ_last] using measure_decomposition_S μ A
+
+    -- From S = Σ q_ω·x_ω and x_ω ≤ Y, we get S ≤ Y
+    have hSY : S ≤ Y := by
+      calc
+        S = ∑ ω : Ω_last, q ω * x_sec ω := hS_eq_sum
+        _ ≤ ∑ ω : Ω_last, q ω * Y := by
+          refine Finset.sum_le_sum (fun ω _ => ?_)
+          have hq := hq_nonneg ω
+          have hx := hx_sec_le_Y ω
+          nlinarith
+        _ = (∑ ω : Ω_last, q ω) * Y := by exact Eq.symm (Finset.sum_mul Finset.univ q Y)
+        _ = 1 * Y := by rw [hq_sum]
+        _ = Y := by simp
+
+    -- ═════════════════════════════════════════════════════════════
+    -- ALGEBRAIC ASSEMBLY: Show S · Σ_ω q_ω · I_ω ≤ 1
+    -- ═════════════════════════════════════════════════════════════
+    have h_total_bound : S * (∑ ω : Ω_last, q ω * I ω) ≤ 1 := by
+      by_cases hS0 : S = 0
+      · -- degenerate case: S = 0
+        rw [hS0]
+        norm_num
+      · -- main case: S > 0, hence Y > 0
+        have hS_pos : 0 < S := lt_of_le_of_ne' hS_nonneg hS0
+        have hY_pos : 0 < Y := lt_of_lt_of_le hS_pos hSY
+
+        -- Per-ω interpolation bound (Blueprint 40.5 + 60.5 + IH)
+        have hI_pos : ∀ ω : Ω_last, 0 < x_sec ω → ∀ t ∈ Icc (0:ℝ) 1,
+            I ω ≤ Real.exp ((1 - t)^2 / 4) * Y ^ (t - 1) * (x_sec ω) ^ (-t) := by
+          intro ω hxpos t ht
+          have ht0 : 0 ≤ t := ht.1
+          have ht1 : t ≤ 1 := ht.2
+          have h1mt : 0 ≤ 1 - t := by linarith
+          -- the section is nonempty (positive mass)
+          have h_sec : (sectionSet A ω).Nonempty := by
+            by_contra hne
+            have h_empty : sectionSet A ω = ∅ := Set.not_nonempty_iff_eq_empty.mp hne
+            have hx0 : x_sec ω = 0 := by
+              dsimp [x_sec]
+              rw [h_empty]
+              simp
+            exact (ne_of_gt hxpos) hx0
+          let fB : Ω_prefix → ℝ := fun x => Real.exp ((convexDistance x B) ^ 2 / 4)
+          let fSec : Ω_prefix → ℝ :=
+            fun x => Real.exp ((convexDistance x (sectionSet A ω)) ^ 2 / 4)
+          -- pointwise bound from the recursion (40.5) and exp arithmetic
+          have h_pointwise (x : Ω_prefix) :
+              f (Fin.snoc x ω) ≤
+                Real.exp ((1 - t)^2 / 4) * ((fB x) ^ (1 - t) * (fSec x) ^ t) := by
+            dsimp [f, fB, fSec]
+            have hrec := convexDistance_recursion x ω A h_sec t ht0 ht1
+            have h_exp_le : Real.exp ((convexDistance (Fin.snoc x ω) A) ^ 2 / 4) ≤
+                Real.exp (((1 - t) * (convexDistance x B) ^ 2 +
+                  t * (convexDistance x (sectionSet A ω)) ^ 2 + (1 - t) ^ 2) / 4) := by
+              apply Real.exp_le_exp.mpr
+              nlinarith [hrec]
+            have h_exp_eq : Real.exp (((1 - t) * (convexDistance x B) ^ 2 +
+                  t * (convexDistance x (sectionSet A ω)) ^ 2 + (1 - t) ^ 2) / 4) =
+                Real.exp ((1 - t)^2 / 4) *
+                  ((Real.exp ((convexDistance x B) ^ 2 / 4)) ^ (1 - t) *
+                    (Real.exp ((convexDistance x (sectionSet A ω)) ^ 2 / 4)) ^ t) := by
+              calc
+                Real.exp (((1 - t) * (convexDistance x B) ^ 2 +
+                    t * (convexDistance x (sectionSet A ω)) ^ 2 + (1 - t) ^ 2) / 4)
+                    = Real.exp (((1 - t) * (convexDistance x B) ^ 2 +
+                        t * (convexDistance x (sectionSet A ω)) ^ 2) / 4 + (1 - t) ^ 2 / 4) := by
+                      congr 1; ring_nf
+                _ = Real.exp (((1 - t) * (convexDistance x B) ^ 2 +
+                      t * (convexDistance x (sectionSet A ω)) ^ 2) / 4) *
+                    Real.exp ((1 - t) ^ 2 / 4) := by
+                  rw [Real.exp_add]
+                _ = Real.exp ((1 - t) * ((convexDistance x B) ^ 2 / 4) +
+                      t * ((convexDistance x (sectionSet A ω)) ^ 2 / 4)) *
+                    Real.exp ((1 - t) ^ 2 / 4) := by
+                  congr 1; ring_nf
+                _ = (Real.exp ((1 - t) * ((convexDistance x B) ^ 2 / 4)) *
+                      Real.exp (t * ((convexDistance x (sectionSet A ω)) ^ 2 / 4))) *
+                    Real.exp ((1 - t) ^ 2 / 4) := by
+                  rw [Real.exp_add]
+                _ = Real.exp ((1 - t) ^ 2 / 4) *
+                    ((Real.exp ((convexDistance x B) ^ 2 / 4)) ^ (1 - t) *
+                      (Real.exp ((convexDistance x (sectionSet A ω)) ^ 2 / 4)) ^ t) := by
+                  rw [(Real.exp_rpow ((convexDistance x B) ^ 2 / 4) (1 - t)).symm,
+                    (Real.exp_rpow ((convexDistance x (sectionSet A ω)) ^ 2 / 4) t).symm]
+                  ring
+            calc
+              f (Fin.snoc x ω) ≤
+                  Real.exp (((1 - t) * (convexDistance x B) ^ 2 +
+                    t * (convexDistance x (sectionSet A ω)) ^ 2 + (1 - t) ^ 2) / 4) :=
+                h_exp_le
+              _ = Real.exp ((1 - t)^2 / 4) * ((fB x) ^ (1 - t) * (fSec x) ^ t) :=
+                h_exp_eq
+          -- integrate the pointwise bound
+          have h_int_le : I ω ≤ Real.exp ((1 - t)^2 / 4) *
+              (∫ x : Ω_prefix, (fB x) ^ (1 - t) * (fSec x) ^ t ∂P) := by
+            dsimp [I]
+            calc
+              (∫ x : Ω_prefix, f (Fin.snoc x ω) ∂P) ≤
+                  ∫ x : Ω_prefix, Real.exp ((1 - t)^2 / 4) *
+                    ((fB x) ^ (1 - t) * (fSec x) ^ t) ∂P := by
+                refine integral_mono (Integrable.of_finite) (Integrable.of_finite)
+                  (fun x => h_pointwise x)
+              _ = Real.exp ((1 - t)^2 / 4) *
+                  (∫ x : Ω_prefix, (fB x) ^ (1 - t) * (fSec x) ^ t ∂P) := by
+                rw [integral_const_mul]
+          -- Holder (60.5)
+          have h_holder := exp_holder (α := Ω_prefix) (μ := P) fB fSec
+            (fun x => le_of_lt (Real.exp_pos ((convexDistance x B) ^ 2 / 4)))
+            (fun x => le_of_lt (Real.exp_pos ((convexDistance x (sectionSet A ω)) ^ 2 / 4)))
+            (Integrable.of_finite (f := fB)) (Integrable.of_finite (f := fSec)) t ht0 ht1
+          -- IH bounds on the two integrals
+          have h_JB_le : J_B ≤ (1 / Y : ℝ) := by
+            exact (le_div_iff₀ hY_pos).mpr (by simpa [mul_comm] using h_ih_B)
+          have h_Jsec_le : J_sec ω ≤ (1 / (x_sec ω) : ℝ) := by
+            exact (le_div_iff₀ hxpos).mpr (by simpa [mul_comm] using (h_ih_sec ω h_sec))
+          -- combine the rpow bounds
+          have h_Jpow : J_B ^ (1 - t) * (J_sec ω) ^ t ≤
+              Y ^ (t - 1) * (x_sec ω) ^ (-t) := by
+            have h1a : J_B ^ (1 - t) ≤ (1 / Y) ^ (1 - t) := by
+              exact Real.rpow_le_rpow hJ_B_nonneg h_JB_le h1mt
+            have h1b : (1 / Y) ^ (1 - t) = Y ^ (t - 1) := by
+              calc
+                (1 / Y) ^ (1 - t) = Y⁻¹ ^ (1 - t) := by rw [one_div]
+                _ = (Y ^ (-1 : ℝ)) ^ (1 - t) := by rw [← Real.rpow_neg_one]
+                _ = Y ^ ((-1 : ℝ) * (1 - t)) := by
+                  rw [← Real.rpow_mul (le_of_lt hY_pos)]
+                _ = Y ^ (t - 1) := by congr 1; ring
+            have h1 : J_B ^ (1 - t) ≤ Y ^ (t - 1) := by
+              rw [← h1b]
+              exact h1a
+            have h2a : (J_sec ω) ^ t ≤ (1 / (x_sec ω)) ^ t := by
+              exact Real.rpow_le_rpow (hJ_sec_nonneg ω) h_Jsec_le ht0
+            have h2b : (1 / (x_sec ω)) ^ t = (x_sec ω) ^ (-t) := by
+              calc
+                (1 / (x_sec ω)) ^ t = (x_sec ω)⁻¹ ^ t := by rw [one_div]
+                _ = ((x_sec ω) ^ (-1 : ℝ)) ^ t := by rw [← Real.rpow_neg_one]
+                _ = (x_sec ω) ^ ((-1 : ℝ) * t) := by
+                  rw [← Real.rpow_mul (le_of_lt hxpos)]
+                _ = (x_sec ω) ^ (-t) := by congr 1; ring
+            have h2 : (J_sec ω) ^ t ≤ (x_sec ω) ^ (-t) := by
+              rw [← h2b]
+              exact h2a
+            have hposJ : 0 ≤ J_B ^ (1 - t) := Real.rpow_nonneg hJ_B_nonneg _
+            have hposY : 0 ≤ Y ^ (t - 1) := Real.rpow_nonneg (le_of_lt hY_pos) _
+            have hposSec : 0 ≤ (J_sec ω) ^ t := Real.rpow_nonneg (hJ_sec_nonneg ω) _
+            exact mul_le_mul h1 h2 hposSec hposY
+          have h_combined : Real.exp ((1 - t)^2 / 4) *
+              (J_B ^ (1 - t) * (J_sec ω) ^ t) ≤
+              Real.exp ((1 - t)^2 / 4) * (Y ^ (t - 1) * (x_sec ω) ^ (-t)) := by
+            exact mul_le_mul_of_nonneg_left h_Jpow
+              (le_of_lt (Real.exp_pos ((1 - t)^2 / 4)))
+          have h_main :
+              I ω ≤ Real.exp ((1 - t)^2 / 4) * (Y ^ (t - 1) * (x_sec ω) ^ (-t)) := by
+            calc
+              I ω ≤ Real.exp ((1 - t)^2 / 4) *
+                  (∫ x : Ω_prefix, (fB x) ^ (1 - t) * (fSec x) ^ t ∂P) := h_int_le
+              _ ≤ Real.exp ((1 - t)^2 / 4) *
+                  ((∫ x : Ω_prefix, fB x ∂P) ^ (1 - t) *
+                    (∫ x : Ω_prefix, fSec x ∂P) ^ t) := by
+                exact mul_le_mul_of_nonneg_left h_holder
+                  (le_of_lt (Real.exp_pos ((1 - t)^2 / 4)))
+              _ = Real.exp ((1 - t)^2 / 4) * (J_B ^ (1 - t) * (J_sec ω) ^ t) := by
+                simp [fB, fSec, J_B, J_sec]
+              _ ≤ Real.exp ((1 - t)^2 / 4) * (Y ^ (t - 1) * (x_sec ω) ^ (-t)) := h_combined
+          simpa [mul_assoc] using h_main
+
+        -- Per-ω bound when the section has mass zero (universal t=0 bound)
+        have hI_zero : ∀ ω : Ω_last, x_sec ω = 0 → I ω ≤ Real.exp (1/4) / Y := by
+          intro ω hx0
+          have h_JB_le : J_B ≤ (1 / Y : ℝ) := by
+            exact (le_div_iff₀ hY_pos).mpr (by simpa [mul_comm] using h_ih_B)
+          calc
+            I ω = ∫ x : Ω_prefix, f (Fin.snoc x ω) ∂P := rfl
+            _ ≤ ∫ x : Ω_prefix, Real.exp (1/4) * Real.exp ((convexDistance x B) ^ 2 / 4) ∂P := by
+              refine integral_mono (Integrable.of_finite) (Integrable.of_finite) (fun x => ?_)
+              dsimp [f, B]
+              exact (scalar_optimization_two_valued x ω A).1
+            _ = Real.exp (1/4) * J_B := by
+              simp [J_B, integral_const_mul]
+            _ ≤ Real.exp (1/4) * (1 / Y) := by
+              exact mul_le_mul_of_nonneg_left h_JB_le (le_of_lt (Real.exp_pos (1/4)))
+            _ = Real.exp (1/4) / Y := by ring
+
+        -- Final algebraic assembly (60.8)
+        calc
+          S * (∑ ω : Ω_last, q ω * I ω)
+              = (∑ ω : Ω_last, q ω * x_sec ω) * (∑ ω : Ω_last, q ω * I ω) := by
+            rw [hS_eq_sum]
+          _ ≤ 1 := talagrand_algebraic_assembly (ι := Ω_last) q x_sec I Y
+              hY_pos hq_nonneg hq_sum hx_sec_nonneg hx_sec_le_Y hI_pos hI_zero
+
+    -- Final assembly
+    calc
+      (Measure.pi μ A).toReal * (∫ x : ((i : Fin (n+1)) → Ω i), f x ∂(Measure.pi μ))
+          = S * (∑ ω : Ω_last, q ω * I ω) := by rw [h_integral]
+      _ ≤ 1 := h_total_bound
