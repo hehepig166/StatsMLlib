@@ -1348,6 +1348,132 @@ lemma talagrand_real_variable_lemma {r : ℝ} (hr0 : 0 < r) (hr1 : r ≤ 1) :
           congr 1
           ring
 
+/-! ## Algebraic Assembly (Blueprint Item 60.8) -/
+
+/-- Generic algebraic assembly for the induction step; works for any finite index type `ι`.
+Given:
+- `q ω ≥ 0` with `∑ ω, q ω = 1`,
+- `0 ≤ x ω ≤ Y` (with `0 < Y`), and `S = ∑ ω, q ω * x ω`,
+- per-`ω` bounds:
+  - (interpolation) if `0 < x ω`, then for every `t ∈ [0,1]`,
+    `I ω ≤ exp((1-t)²/4) · Y^(t-1) · (x ω)^(-t)`;
+  - (null section) if `x ω = 0`, then `I ω ≤ exp(1/4) / Y`.
+
+Then `S · (∑ ω, q ω * I ω) ≤ 1`. -/
+lemma talagrand_algebraic_assembly {ι : Type*} [Fintype ι] (q x I : ι → ℝ) (Y : ℝ)
+    (hY : 0 < Y) (hq : ∀ ω, 0 ≤ q ω) (hqsum : ∑ ω, q ω = 1)
+    (hx : ∀ ω, 0 ≤ x ω) (hxY : ∀ ω, x ω ≤ Y)
+    (hI_pos : ∀ ω, 0 < x ω → ∀ t ∈ Icc (0:ℝ) 1,
+      I ω ≤ Real.exp ((1 - t)^2 / 4) * Y ^ (t - 1) * (x ω) ^ (-t))
+    (hI_zero : ∀ ω, x ω = 0 → I ω ≤ Real.exp (1/4) / Y) :
+    (∑ ω, q ω * x ω) * (∑ ω, q ω * I ω) ≤ 1 := by
+  -- Step 1: per-ω bound `I ω ≤ (2 - x ω / Y) / Y`
+  have hIbound : ∀ ω, I ω ≤ (2 - x ω / Y) / Y := by
+    intro ω
+    by_cases hx0 : x ω = 0
+    · -- x ω = 0: `I ω ≤ exp(1/4)/Y ≤ 2/Y = (2 - 0)/Y`
+      have h_exp_quarter : Real.exp ((1:ℝ)/4) < (4/3:ℝ) := by
+        have h := Real.exp_bound_div_one_sub_of_interval' (x := (1/4:ℝ))
+          (by norm_num) (by norm_num)
+        norm_num at h
+        exact h
+      have h_exp_le_two : Real.exp ((1:ℝ)/4) ≤ (2:ℝ) := by nlinarith
+      calc
+        I ω ≤ Real.exp ((1:ℝ)/4) / Y := hI_zero ω hx0
+        _ ≤ (2:ℝ) / Y := div_le_div_of_nonneg_right h_exp_le_two (le_of_lt hY)
+        _ = (2 - x ω / Y) / Y := by simp [hx0]
+    · -- x ω > 0: interpolation via `talagrand_real_variable_lemma` with r = x ω / Y
+      have hxpos : 0 < x ω := lt_of_le_of_ne' (hx ω) hx0
+      let r : ℝ := x ω / Y
+      have hr0 : 0 < r := by dsimp [r]; exact div_pos hxpos hY
+      have hr1 : r ≤ 1 := by
+        dsimp [r]
+        exact (div_le_one hY).2 (hxY ω)
+      rcases talagrand_real_variable_lemma (r := r) hr0 hr1 with ⟨t, htIcc, ht⟩
+      have hI' : I ω ≤ Real.exp ((1 - t)^2 / 4) * Y ^ (t - 1) * (x ω) ^ (-t) :=
+        hI_pos ω hxpos t htIcc
+      have hx_eq : x ω = Y * r := by
+        dsimp [r]
+        exact (mul_div_cancel₀ (x ω) hY.ne').symm
+      have hpow : Y ^ (t - 1) * (x ω) ^ (-t) = Y ^ (-1 : ℝ) * r ^ (-t) := by
+        calc
+          Y ^ (t - 1) * (x ω) ^ (-t) = Y ^ (t - 1) * (Y * r) ^ (-t) := by rw [hx_eq]
+          _ = Y ^ (t - 1) * (Y ^ (-t) * r ^ (-t)) := by
+            rw [Real.mul_rpow (le_of_lt hY) (le_of_lt hr0)]
+          _ = (Y ^ (t - 1) * Y ^ (-t)) * r ^ (-t) := by ring
+          _ = Y ^ ((t - 1) + (-t)) * r ^ (-t) := by rw [← Real.rpow_add hY]
+          _ = Y ^ (-1 : ℝ) * r ^ (-t) := by
+            rw [show (t - 1) + (-t) = (-1 : ℝ) by ring]
+      have hmain : Real.exp ((1 - t)^2 / 4) * (Y ^ (t - 1) * (x ω) ^ (-t)) ≤
+          (2 - x ω / Y) / Y := by
+        calc
+          Real.exp ((1 - t)^2 / 4) * (Y ^ (t - 1) * (x ω) ^ (-t)) =
+              Real.exp ((1 - t)^2 / 4) * (Y ^ (-1 : ℝ) * r ^ (-t)) := by rw [hpow]
+          _ = (Real.exp ((1 - t)^2 / 4) * r ^ (-t)) * Y ^ (-1 : ℝ) := by ring
+          _ ≤ (2 - r) * Y ^ (-1 : ℝ) := by
+            exact mul_le_mul_of_nonneg_right ht (Real.rpow_nonneg (le_of_lt hY) _)
+          _ = (2 - x ω / Y) / Y := by
+            dsimp [r]
+            calc
+              (2 - x ω / Y) * Y ^ (-1 : ℝ) = (2 - x ω / Y) * Y⁻¹ := by
+                rw [Real.rpow_neg_one]
+              _ = (2 - x ω / Y) / Y := (div_eq_mul_inv _ _).symm
+      calc
+        I ω ≤ Real.exp ((1 - t)^2 / 4) * Y ^ (t - 1) * (x ω) ^ (-t) := hI'
+        _ = Real.exp ((1 - t)^2 / 4) * (Y ^ (t - 1) * (x ω) ^ (-t)) := by ring
+        _ ≤ (2 - x ω / Y) / Y := hmain
+  -- Step 2: sum over ω
+  have hsum_bound : (∑ ω, q ω * I ω) ≤ (2 - (∑ ω, q ω * x ω) / Y) / Y := by
+    calc
+      (∑ ω, q ω * I ω) ≤ ∑ ω, q ω * ((2 - x ω / Y) / Y) := by
+        exact Finset.sum_le_sum (fun ω hω => mul_le_mul_of_nonneg_left (hIbound ω) (hq ω))
+      _ = (2 - (∑ ω, q ω * x ω) / Y) / Y := by
+        calc
+          (∑ ω, q ω * ((2 - x ω / Y) / Y)) = (∑ ω, (q ω * (2 - x ω / Y)) / Y) := by
+            apply Finset.sum_congr rfl
+            intro ω hω
+            rw [mul_div_assoc]
+          _ = (∑ ω, q ω * (2 - x ω / Y)) / Y := by rw [← Finset.sum_div]
+          _ = (2 - (∑ ω, q ω * x ω) / Y) / Y := by
+            have hsum1 : (∑ ω, q ω * (2 - x ω / Y)) = 2 - (∑ ω, q ω * x ω) / Y := by
+              calc
+                (∑ ω, q ω * (2 - x ω / Y)) = (∑ ω, (q ω * 2 - q ω * (x ω / Y))) := by
+                  apply Finset.sum_congr rfl
+                  intro ω hω
+                  ring
+                _ = (∑ ω, q ω * 2) - (∑ ω, q ω * (x ω / Y)) := by
+                  rw [Finset.sum_sub_distrib]
+                _ = 2 - (∑ ω, q ω * (x ω / Y)) := by
+                  have h2 : (∑ ω, q ω * 2) = 2 := by
+                    rw [← Finset.sum_mul, hqsum]
+                    norm_num
+                  rw [h2]
+                _ = 2 - (∑ ω, q ω * x ω) / Y := by
+                  have hdiv : (∑ ω, q ω * (x ω / Y)) = (∑ ω, q ω * x ω) / Y := by
+                    calc
+                      (∑ ω, q ω * (x ω / Y)) = (∑ ω, (q ω * x ω) / Y) := by
+                        apply Finset.sum_congr rfl
+                        intro ω hω
+                        rw [mul_div_assoc]
+                      _ = (∑ ω, q ω * x ω) / Y := by rw [← Finset.sum_div]
+                  rw [hdiv]
+            rw [hsum1]
+  -- Step 3: close
+  have hS_nonneg : 0 ≤ ∑ ω, q ω * x ω := by
+    exact Finset.sum_nonneg (fun ω hω => mul_nonneg (hq ω) (hx ω))
+  have hclose : (∑ ω, q ω * x ω) * ((2 - (∑ ω, q ω * x ω) / Y) / Y) ≤ 1 := by
+    have hdiff : 1 - (∑ ω, q ω * x ω) * ((2 - (∑ ω, q ω * x ω) / Y) / Y) =
+        (1 - (∑ ω, q ω * x ω) / Y) ^ 2 := by
+      field_simp [hY.ne']
+      ring
+    rw [← sub_nonneg, hdiff]
+    exact sq_nonneg _
+  calc
+    (∑ ω, q ω * x ω) * (∑ ω, q ω * I ω) ≤
+        (∑ ω, q ω * x ω) * ((2 - (∑ ω, q ω * x ω) / Y) / Y) := by
+      exact mul_le_mul_of_nonneg_left hsum_bound hS_nonneg
+    _ ≤ 1 := hclose
+
 /-! ## Main Theorem: Measure Decomposition (Blueprint Item 60.12) -/
 
 /-- Measure decomposition of A via Fin.snoc:
