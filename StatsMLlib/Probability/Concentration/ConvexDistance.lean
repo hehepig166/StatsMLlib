@@ -1,5 +1,6 @@
 import Mathlib.Analysis.Convex.Hull
 import Mathlib.Analysis.InnerProductSpace.PiL2
+import Mathlib.Data.Fin.Tuple.Basic
 import Mathlib.Topology.MetricSpace.HausdorffDistance
 
 /-!
@@ -42,6 +43,36 @@ theorem norm_sq_mismatchVector {n : ℕ} {Ω : Fin n → Type*} [∀ i, Decidabl
     (x y : (i : Fin n) → Ω i) : ‖mismatchVector x y‖ ^ 2 = ∑ i, (if x i = y i then 0 else 1) := by
   simp [mismatchVector_apply, EuclideanSpace.real_norm_sq_eq]
 
+/-- `Fin.snoc` lemma for `mismatchVector` at a non-last coordinate.
+The mismatch vector at `Fin.castSucc i` of the snoc-ed vectors equals
+the mismatch vector at `i` of the original vectors. -/
+@[simp]
+theorem mismatchVector_snoc_castSucc {n : ℕ} {Ω : Fin (n+1) → Type*} [∀ i, DecidableEq (Ω i)]
+    (x y : (i : Fin n) → Ω (Fin.castSucc i)) (ω ω' : Ω (Fin.last n)) (i : Fin n) :
+    (mismatchVector (Fin.snoc x ω) (Fin.snoc y ω')) (Fin.castSucc i) =
+    (mismatchVector x y) i := by
+  simp [mismatchVector]
+
+/-- `Fin.snoc` lemma for `mismatchVector` at the last coordinate.
+The mismatch vector at `Fin.last n` of the snoc-ed vectors is `0` if `ω = ω'`, `1` otherwise. -/
+@[simp]
+theorem mismatchVector_snoc_last {n : ℕ} {Ω : Fin (n+1) → Type*} [∀ i, DecidableEq (Ω i)]
+    (x y : (i : Fin n) → Ω (Fin.castSucc i)) (ω ω' : Ω (Fin.last n)) :
+    (mismatchVector (Fin.snoc x ω) (Fin.snoc y ω')) (Fin.last n) =
+    if ω = ω' then (0 : ℝ) else (1 : ℝ) := by
+  simp [mismatchVector]
+
+/-- Combined `Fin.snoc` lemma for `mismatchVector` using `EuclideanSpace.equiv`.
+Under the identification `EuclideanSpace ℝ (Fin (n+1)) ≃ (Fin (n+1)) → ℝ`,
+the mismatch vector of snoc-ed vectors decomposes as the snoc of
+the mismatch vector of the prefix with the last-coordinate mismatch indicator. -/
+theorem mismatchVector_snoc {n : ℕ} {Ω : Fin (n+1) → Type*} [∀ i, DecidableEq (Ω i)]
+    (x y : (i : Fin n) → Ω (Fin.castSucc i)) (ω ω' : Ω (Fin.last n)) :
+    EuclideanSpace.equiv (Fin (n+1)) ℝ (mismatchVector (Fin.snoc x ω) (Fin.snoc y ω')) =
+    Fin.snoc (EuclideanSpace.equiv (Fin n) ℝ (mismatchVector x y))
+      (if ω = ω' then (0 : ℝ) else (1 : ℝ)) := by
+  ext i; induction i using Fin.lastCases <;> simp [mismatchVector]
+
 /-- The convex hull of mismatch vectors from `x` to points in `A`. -/
 def convexMismatchSet {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
     (x : (i : Fin n) → Ω i) (A : Set ((i : Fin n) → Ω i)) : Set (EuclideanSpace ℝ (Fin n)) :=
@@ -55,3 +86,8 @@ When `A` is empty, `convexMismatchSet x A` is empty and
 def convexDistance {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
     (x : (i : Fin n) → Ω i) (A : Set ((i : Fin n) → Ω i)) : ℝ :=
   Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) (convexMismatchSet x A)
+
+/-- The convex distance is always nonnegative. -/
+theorem convexDistance_nonneg {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
+    (x : (i : Fin n) → Ω i) (A : Set ((i : Fin n) → Ω i)) : 0 ≤ convexDistance x A :=
+  Metric.infDist_nonneg
