@@ -1916,3 +1916,155 @@ theorem talagrand_convexDistance {n : ℕ} {Ω : Fin n → Type*}
       (Measure.pi μ A).toReal * (∫ x : ((i : Fin (n+1)) → Ω i), f x ∂(Measure.pi μ))
           = S * (∑ ω : Ω_last, q ω * I ω) := by rw [h_integral]
       _ ≤ 1 := h_total_bound
+
+/-!
+# Talagrand Convex Distance: Tail Corollaries (Blueprint Items 80.1, 80.5, 80.10, 80.15)
+
+## Main theorem
+
+`talagrand_convexDistance` (Item 60.10):
+
+  `μ(A) · ∫ exp(d_A(x)² / 4) dμ(x) ≤ 1`
+
+## Tail corollaries
+
+* `talagrand_convexDistance_tail` (Item 80.1) — Markov tail bound
+  `μ(A) · μ({x : d_A(x) ≥ t}) ≤ exp(-t²/4)`.
+* `talagrand_convexDistance_tail_half` (Item 80.5) — when `μ(A) ≥ 1/2`
+  `μ({x : d_A(x) ≥ t}) ≤ 2 exp(-t²/4)`.
+* `talagrand_convexDistance_tail_neg` (Item 80.10) — complement form: apply 80.5 to `Aᶜ`.
+* `talagrand_convexDistance_two_sided` (Item 80.15) — conjunction of 80.5 (on `A`)
+  and 80.10 (on `Aᶜ`).
+-/
+
+/-- **Talagrand tail bound** (Blueprint Item 80.1).
+
+Under the hypotheses of the main theorem, for any `t ≥ 0`:
+
+  `μ(A) · μ({x | d_A(x) ≥ t}) ≤ exp(-t²/4)`.
+
+Proof (Markov / exponential Chebyshev): on `{x | t ≤ d_A(x)}` we have
+`exp(t²/4) ≤ exp(d_A(x)²/4)` (exp is monotone and `t, d_A(x) ≥ 0`). Multiplying by
+the indicator and integrating gives `exp(t²/4) · μ({d_A ≥ t}) ≤ ∫ exp(d_A²/4) dμ`,
+and the main theorem `talagrand_convexDistance` gives `μ(A) · ∫ exp(d_A²/4) dμ ≤ 1`.
+Dividing by `exp(t²/4) > 0` yields the claim. -/
+theorem talagrand_convexDistance_tail {n : ℕ} {Ω : Fin n → Type*}
+    [∀ i, MeasurableSpace (Ω i)] [∀ i, Fintype (Ω i)] [∀ i, MeasurableSingletonClass (Ω i)]
+    [∀ i, DecidableEq (Ω i)]
+    {μ : (i : Fin n) → Measure (Ω i)} [∀ i, IsProbabilityMeasure (μ i)]
+    (A : Set ((i : Fin n) → Ω i)) (hA : A.Nonempty) {t : ℝ} (ht : 0 ≤ t) :
+    (Measure.pi μ A).toReal * (Measure.pi μ {x | t ≤ convexDistance x A}).toReal ≤
+      Real.exp (-(t ^ 2) / 4) := by
+  let ν := Measure.pi μ
+  let B := {x : (i : Fin n) → Ω i | t ≤ convexDistance x A}
+  have h_main := talagrand_convexDistance (μ := μ) A hA
+  have h_exp_pos : 0 < Real.exp (t ^ 2 / 4) := Real.exp_pos _
+  -- Pointwise bound on B: exp(t²/4) ≤ exp(d_A(x)²/4)
+  have h_pointwise (x : (i : Fin n) → Ω i) (hx : x ∈ B) :
+      Real.exp (t ^ 2 / 4) ≤ Real.exp ((convexDistance x A) ^ 2 / 4) := by
+    apply Real.exp_le_exp.mpr
+    dsimp [B] at hx
+    have hsq : t ^ 2 ≤ (convexDistance x A) ^ 2 := by
+      rw [sq_le_sq]
+      rwa [abs_of_nonneg ht, abs_of_nonneg (convexDistance_nonneg x A)]
+    nlinarith
+  -- Markov step: exp(t²/4) · ν B ≤ ∫ exp(d_A²/4) dν
+  have h_int_le : Real.exp (t ^ 2 / 4) * (ν B).toReal ≤
+      ∫ x, Real.exp ((convexDistance x A) ^ 2 / 4) ∂ν := by
+    calc
+      Real.exp (t ^ 2 / 4) * (ν B).toReal
+          = ∫ x, (B.indicator (fun _ => Real.exp (t ^ 2 / 4))) x ∂ν := by
+        rw [integral_indicator_const (Real.exp (t ^ 2 / 4)) (Set.toFinite B).measurableSet]
+        simp [measureReal_def, smul_eq_mul, mul_comm]
+      _ ≤ ∫ x, Real.exp ((convexDistance x A) ^ 2 / 4) ∂ν := by
+        refine integral_mono (Integrable.of_finite) (Integrable.of_finite) (fun x => ?_)
+        by_cases hx : x ∈ B
+        · rw [Set.indicator_of_mem hx]
+          exact h_pointwise x hx
+        · rw [Set.indicator_of_notMem hx]
+          exact le_of_lt (Real.exp_pos ((convexDistance x A) ^ 2 / 4))
+  -- Combine with the main theorem
+  have h_prod : (Measure.pi μ A).toReal * (ν B).toReal * Real.exp (t ^ 2 / 4) ≤ 1 := by
+    calc
+      (Measure.pi μ A).toReal * (ν B).toReal * Real.exp (t ^ 2 / 4)
+          = (Measure.pi μ A).toReal * (Real.exp (t ^ 2 / 4) * (ν B).toReal) := by ring
+      _ ≤ (Measure.pi μ A).toReal *
+          (∫ x, Real.exp ((convexDistance x A) ^ 2 / 4) ∂ν) := by
+        exact mul_le_mul_of_nonneg_left h_int_le ENNReal.toReal_nonneg
+      _ ≤ 1 := by simpa [ν] using h_main
+  -- Divide by exp(t²/4) > 0
+  have h_div : (Measure.pi μ A).toReal * (ν B).toReal ≤
+      1 / Real.exp (t ^ 2 / 4) := (le_div_iff₀ h_exp_pos).mpr (by simpa [mul_assoc] using h_prod)
+  calc
+    (Measure.pi μ A).toReal * (Measure.pi μ {x | t ≤ convexDistance x A}).toReal
+        ≤ 1 / Real.exp (t ^ 2 / 4) := by simpa [ν, B] using h_div
+    _ = Real.exp (-(t ^ 2) / 4) := by
+      rw [neg_div, Real.exp_neg, one_div]
+
+/-- **Talagrand tail bound, half-measure form** (Blueprint Item 80.5).
+
+When `μ(A) ≥ 1/2`, the tail bound simplifies to:
+
+  `μ({x | d_A(x) ≥ t}) ≤ 2 exp(-t²/4)`.
+
+Proof: from `talagrand_convexDistance_tail` (Item 80.1),
+`μ(A) · μ({d_A ≥ t}) ≤ exp(-t²/4)`. Since `μ(A) ≥ 1/2 > 0`:
+
+  `μ({d_A ≥ t}) ≤ μ({d_A ≥ t}) · (2 μ(A)) = 2 (μ(A) · μ({d_A ≥ t})) ≤ 2 exp(-t²/4)`. -/
+theorem talagrand_convexDistance_tail_half {n : ℕ} {Ω : Fin n → Type*}
+    [∀ i, MeasurableSpace (Ω i)] [∀ i, Fintype (Ω i)] [∀ i, MeasurableSingletonClass (Ω i)]
+    [∀ i, DecidableEq (Ω i)]
+    {μ : (i : Fin n) → Measure (Ω i)} [∀ i, IsProbabilityMeasure (μ i)]
+    (A : Set ((i : Fin n) → Ω i)) (hA : A.Nonempty)
+    (h_half : 1 / 2 ≤ (Measure.pi μ A).toReal) {t : ℝ} (ht : 0 ≤ t) :
+    (Measure.pi μ {x | t ≤ convexDistance x A}).toReal ≤ 2 * Real.exp (-(t ^ 2) / 4) := by
+  let pA := (Measure.pi μ A).toReal
+  let pB := (Measure.pi μ {x | t ≤ convexDistance x A}).toReal
+  have h_tail := talagrand_convexDistance_tail (μ := μ) A hA ht
+  have h_two_pA : 1 ≤ 2 * pA := by nlinarith [h_half]
+  have h_pB_nonneg : 0 ≤ pB := ENNReal.toReal_nonneg
+  calc
+    pB ≤ pB * (2 * pA) := by
+      simpa [mul_assoc] using mul_le_mul_of_nonneg_left h_two_pA h_pB_nonneg
+    _ = 2 * (pA * pB) := by ring
+    _ ≤ 2 * Real.exp (-(t ^ 2) / 4) := by
+      exact mul_le_mul_of_nonneg_left (by simpa [pA, pB, mul_comm] using h_tail) (by norm_num)
+
+/-- **Talagrand tail bound, complement form** (Blueprint Item 80.10).
+
+Apply `talagrand_convexDistance_tail_half` (Item 80.5) to the complement set `Aᶜ`:
+
+when `μ(Aᶜ) ≥ 1/2`:
+
+  `μ({x | d_{Aᶜ}(x) ≥ t}) ≤ 2 exp(-t²/4)`.
+
+(The un-simplified complement form `μ(Aᶜ) · μ({d_{Aᶜ} ≥ t}) ≤ exp(-t²/4)` follows
+directly from `talagrand_convexDistance_tail` (Item 80.1) applied to `Aᶜ`.) -/
+theorem talagrand_convexDistance_tail_neg {n : ℕ} {Ω : Fin n → Type*}
+    [∀ i, MeasurableSpace (Ω i)] [∀ i, Fintype (Ω i)] [∀ i, MeasurableSingletonClass (Ω i)]
+    [∀ i, DecidableEq (Ω i)]
+    {μ : (i : Fin n) → Measure (Ω i)} [∀ i, IsProbabilityMeasure (μ i)]
+    (A : Set ((i : Fin n) → Ω i)) (hAc : Aᶜ.Nonempty)
+    (h_half : 1 / 2 ≤ (Measure.pi μ Aᶜ).toReal) {t : ℝ} (ht : 0 ≤ t) :
+    (Measure.pi μ {x | t ≤ convexDistance x Aᶜ}).toReal ≤ 2 * Real.exp (-(t ^ 2) / 4) := by
+  exact talagrand_convexDistance_tail_half (μ := μ) Aᶜ hAc h_half ht
+
+/-- **Talagrand two-sided tail bound** (Blueprint Item 80.15).
+
+When both `μ(A) ≥ 1/2` and `μ(Aᶜ) ≥ 1/2`:
+
+  `μ({x | d_A(x) ≥ t}) ≤ 2 exp(-t²/4)` and `μ({x | d_{Aᶜ}(x) ≥ t}) ≤ 2 exp(-t²/4)`.
+
+This is the conjunction of the half-measure tail bound (Item 80.5) applied to `A`
+and the complement form (Item 80.10) applied to `Aᶜ`. -/
+theorem talagrand_convexDistance_two_sided {n : ℕ} {Ω : Fin n → Type*}
+    [∀ i, MeasurableSpace (Ω i)] [∀ i, Fintype (Ω i)] [∀ i, MeasurableSingletonClass (Ω i)]
+    [∀ i, DecidableEq (Ω i)]
+    {μ : (i : Fin n) → Measure (Ω i)} [∀ i, IsProbabilityMeasure (μ i)]
+    (A : Set ((i : Fin n) → Ω i)) (hA : A.Nonempty) (hAc : Aᶜ.Nonempty)
+    (h_halfA : 1 / 2 ≤ (Measure.pi μ A).toReal) (h_halfAc : 1 / 2 ≤ (Measure.pi μ Aᶜ).toReal)
+    {t : ℝ} (ht : 0 ≤ t) :
+    (Measure.pi μ {x | t ≤ convexDistance x A}).toReal ≤ 2 * Real.exp (-(t ^ 2) / 4) ∧
+      (Measure.pi μ {x | t ≤ convexDistance x Aᶜ}).toReal ≤ 2 * Real.exp (-(t ^ 2) / 4) := by
+  exact ⟨talagrand_convexDistance_tail_half (μ := μ) A hA h_halfA ht,
+    talagrand_convexDistance_tail_neg (μ := μ) A hAc h_halfAc ht⟩
