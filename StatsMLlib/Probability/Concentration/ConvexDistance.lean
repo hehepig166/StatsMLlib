@@ -548,3 +548,50 @@ lemma convexDistance_snoc_le_projection_add_one {n : ℕ} {Ω : Fin (n+1) → Ty
       nlinarith
     -- Now use le_of_lt_add_sq_epsilon to conclude
     exact le_of_lt_add_sq_epsilon h_nonneg_dproj h_bound
+
+/-- `scalar_optimization_two_valued` (Blueprint Item 40.10).
+Combines the t=0 (`convexDistance_snoc_le_projection_add_one`) and t=1
+(`convexDistance_snoc_section_nonempty_le`) cases with `Real.exp` monotonicity.
+
+Returns a pair of bounds:
+1. A universal bound: `exp(d_A²/4) ≤ exp(1/4) * exp(d_proj²/4)` (always holds, from t=0).
+2. A conditional bound: if the ω-section is nonempty, then the tighter bound
+   `exp(d_A²/4) ≤ exp(d_sec²/4)` holds (from t=1). -/
+lemma scalar_optimization_two_valued {n : ℕ} {Ω : Fin (n+1) → Type*} [∀ i, DecidableEq (Ω i)]
+    (x : (i : Fin n) → Ω (Fin.castSucc i)) (ω : Ω (Fin.last n))
+    (A : Set ((i : Fin (n+1)) → Ω i)) :
+    (Real.exp ((convexDistance (Fin.snoc x ω) A) ^ 2 / 4) ≤
+      Real.exp (1/4) * Real.exp ((convexDistance x (projectionSet A)) ^ 2 / 4)) ∧
+    ((sectionSet A ω).Nonempty →
+      Real.exp ((convexDistance (Fin.snoc x ω) A) ^ 2 / 4) ≤
+        Real.exp ((convexDistance x (sectionSet A ω)) ^ 2 / 4)) :=
+by
+  constructor
+  · -- First bound: from t=0 lemma (d_A² ≤ d_proj² + 1)
+    have h_sq : (convexDistance (Fin.snoc x ω) A) ^ 2 ≤
+        (convexDistance x (projectionSet A)) ^ 2 + 1 :=
+      convexDistance_snoc_le_projection_add_one x ω A
+    have h_nonneg : 0 ≤ (convexDistance x (projectionSet A)) ^ 2 := by
+      have h := convexDistance_nonneg x (projectionSet A)
+      nlinarith
+    have h_exp_sq : Real.exp ((convexDistance (Fin.snoc x ω) A) ^ 2 / 4) ≤
+        Real.exp (((convexDistance x (projectionSet A)) ^ 2 + 1) / 4) := by
+      apply Real.exp_le_exp.mpr
+      nlinarith
+    calc
+      Real.exp ((convexDistance (Fin.snoc x ω) A) ^ 2 / 4) ≤
+          Real.exp (((convexDistance x (projectionSet A)) ^ 2 + 1) / 4) := h_exp_sq
+      _ = Real.exp (((convexDistance x (projectionSet A)) ^ 2) / 4 + 1/4) := by ring_nf
+      _ = Real.exp (((convexDistance x (projectionSet A)) ^ 2) / 4) * Real.exp (1/4) := by
+        rw [Real.exp_add]
+      _ = Real.exp (1/4) * Real.exp ((convexDistance x (projectionSet A)) ^ 2 / 4) := mul_comm _ _
+  · -- Second bound: from t=1 lemma (d_A² ≤ d_sec²) when the section is nonempty
+    intro h_nonempty
+    have h_sq : (convexDistance (Fin.snoc x ω) A) ^ 2 ≤
+        (convexDistance x (sectionSet A ω)) ^ 2 :=
+      convexDistance_snoc_section_nonempty_le x ω A h_nonempty
+    have h_exp : Real.exp ((convexDistance (Fin.snoc x ω) A) ^ 2 / 4) ≤
+        Real.exp ((convexDistance x (sectionSet A ω)) ^ 2 / 4) := by
+      apply Real.exp_le_exp.mpr
+      nlinarith
+    exact h_exp
