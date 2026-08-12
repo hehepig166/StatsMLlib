@@ -99,3 +99,51 @@ theorem convexDistance_zero_of_mem {n : ℕ} {Ω : Fin n → Type*} [∀ i, Deci
   apply Metric.infDist_zero_of_mem
   apply subset_convexHull ℝ
   exact ⟨x, h, mismatchVector_self x⟩
+
+/-- Monotonicity of convex distance: if `A ⊆ B` and `A` is nonempty, then
+`convexDistance x B ≤ convexDistance x A`. The `A.Nonempty` hypothesis is required
+because `Metric.infDist_le_infDist_of_subset` requires the smaller set to be nonempty. -/
+theorem convexDistance_mono {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
+    (x : (i : Fin n) → Ω i) (A B : Set ((i : Fin n) → Ω i)) (h : A ⊆ B) (hA : A.Nonempty) :
+    convexDistance x B ≤ convexDistance x A := by
+  rw [convexDistance, convexDistance]
+  refine Metric.infDist_le_infDist_of_subset ?_ ?_
+  · apply convexHull_mono
+    exact Set.image_mono h
+  · rcases hA with ⟨y, hy⟩
+    refine ⟨mismatchVector x y, subset_convexHull ℝ _ ?_⟩
+    exact ⟨y, hy, rfl⟩
+
+/-- The convex distance to the empty set is 0 (by mathlib convention for `Metric.infDist`). -/
+@[simp]
+theorem convexDistance_empty {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
+    (x : (i : Fin n) → Ω i) : convexDistance x (∅ : Set ((i : Fin n) → Ω i)) = 0 := by
+  simp [convexDistance, convexMismatchSet, Metric.infDist_empty]
+
+/-- The convex distance to a singleton `{y}` equals the norm of the mismatch vector `v(x,y)`.
+This follows because the mismatch set for a singleton is just that single mismatch vector,
+whose convex hull is itself. -/
+@[simp]
+theorem convexDistance_singleton {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
+    (x y : (i : Fin n) → Ω i) : convexDistance x {y} = ‖mismatchVector x y‖ := by
+  simp [convexDistance, convexMismatchSet, Set.image_singleton, convexHull_singleton,
+    Metric.infDist_singleton, dist_zero_left]
+
+/-- The ω-section of A: `{x | Fin.snoc x ω ∈ A}`.
+
+For `A ⊆ Ω^{(n+1)}` and `ω` in the last coordinate, the ω-section `A_ω` consists of
+all prefix vectors `x ∈ Ω^{(n)}` such that the snoc-ed vector `(x, ω)` belongs to `A`. -/
+def sectionSet {n : ℕ} {Ω : Fin (n+1) → Type*} [∀ i, DecidableEq (Ω i)]
+    (A : Set ((i : Fin (n+1)) → Ω i)) (ω : Ω (Fin.last n)) :
+    Set ((i : Fin n) → Ω (Fin.castSucc i)) :=
+  {x | Fin.snoc x ω ∈ A}
+
+/-- The projection of A: `{x | ∃ ω, Fin.snoc x ω ∈ A}`.
+
+For `A ⊆ Ω^{(n+1)}`, the projection `B = π(A)` consists of all prefix vectors
+`x ∈ Ω^{(n)}` such that there exists some `ω` in the last coordinate
+with the snoc-ed vector `(x, ω) ∈ A`. -/
+def projectionSet {n : ℕ} {Ω : Fin (n+1) → Type*} [∀ i, DecidableEq (Ω i)]
+    (A : Set ((i : Fin (n+1)) → Ω i)) :
+    Set ((i : Fin n) → Ω (Fin.castSucc i)) :=
+  {x | ∃ ω, Fin.snoc x ω ∈ A}
