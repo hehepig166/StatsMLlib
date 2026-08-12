@@ -5,6 +5,10 @@ import Mathlib.Data.Fin.Tuple.Basic
 import Mathlib.Topology.MetricSpace.HausdorffDistance
 import Mathlib.MeasureTheory.Constructions.Pi
 import Mathlib.MeasureTheory.Integral.Prod
+import Mathlib.Data.Real.ConjExponents
+import Mathlib.Data.ENNReal.Inv
+import Mathlib.MeasureTheory.Function.LpSpace.Basic
+import Mathlib.Analysis.SpecialFunctions.Pow.Real
 
 /-!
 # Talagrand's Convex-Distance Inequality
@@ -21,6 +25,7 @@ on finite discrete product probability spaces.
 
 open Set
 open MeasureTheory
+open ENNReal
 
 noncomputable section
 
@@ -667,3 +672,104 @@ theorem measure_pi_snoc_decomposition {n : ℕ} {Ω : Fin (n+1) → Type*}
         have h_int' := h_mp.integrable_comp_of_integrable hf
         simpa [e, snocME, Function.comp_def] using h_int'
       rw [integral_prod _ h_int]
+
+/-! ## Main Theorem: Holder Interpolation (Blueprint Item 60.5) -/
+
+/-- Holder inequality for nonnegative integrable functions with
+exponents interpolating between L^1 norms. For f, g ≥ 0 a.e.
+and t ∈ [0,1], we have ∫ f^{1-t} g^{t} ≤ (∫ f)^{1-t} (∫ g)^{t}.
+
+This is a direct application of `integral_mul_le_Lp_mul_Lq_of_nonneg`
+with p = 1/(1-t) and q = 1/t, where the `MemLp` conditions are
+derived from integrability via `memLp_norm_rpow_iff`. -/
+theorem exp_holder {α : Type*} [MeasurableSpace α] {μ : Measure α}
+    (f g : α → ℝ) (hf_nonneg : ∀ x, 0 ≤ f x) (hg_nonneg : ∀ x, 0 ≤ g x)
+    (hf_int : Integrable f μ) (hg_int : Integrable g μ)
+    (t : ℝ) (ht₀ : 0 ≤ t) (ht₁ : t ≤ 1) :
+    (∫ x, (f x) ^ (1 - t) * (g x) ^ t ∂μ) ≤
+    (∫ x, f x ∂μ) ^ (1 - t) * (∫ x, g x ∂μ) ^ t := by
+  rcases eq_or_lt_of_le ht₁ with (rfl | ht_lt_one)
+  · -- t = 1: ∫ f^0 * g^1 ≤ (∫ f)^0 * (∫ g)^1, both sides equal ∫ g
+    simp
+  rcases eq_or_lt_of_le ht₀ with (rfl | ht_pos)
+  · -- t = 0: ∫ f^1 * g^0 ≤ (∫ f)^1 * (∫ g)^0, both sides equal ∫ f
+    simp
+  -- Now 0 < t < 1
+  have hpos_1mt : 0 < 1 - t := by linarith
+  have hpos_t : 0 < t := ht_pos
+  have hconj : ((1 - t)⁻¹).HolderConjugate (t⁻¹) :=
+    Real.HolderConjugate.one_sub_inv_inv hpos_t ht_lt_one
+  set p := (1 - t)⁻¹ with hp_def
+  set q := t⁻¹ with hq_def
+  have h_ae_f : AEStronglyMeasurable f μ := hf_int.aestronglyMeasurable
+  have h_ae_g : AEStronglyMeasurable g μ := hg_int.aestronglyMeasurable
+  have hf_memLp_one : MemLp f (1 : ℝ≥0∞) μ :=
+    memLp_one_iff_integrable.mpr hf_int
+  have hg_memLp_one : MemLp g (1 : ℝ≥0∞) μ :=
+    memLp_one_iff_integrable.mpr hg_int
+  have hp_ne_zero : ENNReal.ofReal (1 - t) ≠ 0 :=
+    ENNReal.ofReal_ne_zero_iff.mpr hpos_1mt
+  have hp_ne_top : ENNReal.ofReal (1 - t) ≠ ∞ := ENNReal.ofReal_ne_top
+  have hq_ne_zero : ENNReal.ofReal t ≠ 0 :=
+    ENNReal.ofReal_ne_zero_iff.mpr hpos_t
+  have hq_ne_top : ENNReal.ofReal t ≠ ∞ := ENNReal.ofReal_ne_top
+  -- MemLp condition for f^{1-t} at exponent p = 1/(1-t)
+  have hf_memLp : MemLp (fun x => (f x) ^ (1 - t)) (ENNReal.ofReal p) μ := by
+    have h := ((memLp_norm_rpow_iff (p := 1) h_ae_f hp_ne_zero hp_ne_top).mpr hf_memLp_one)
+    have h_one_div : (1 : ℝ≥0∞) / ENNReal.ofReal (1 - t) = ENNReal.ofReal p := by
+      calc
+        (1 : ℝ≥0∞) / ENNReal.ofReal (1 - t) = (ENNReal.ofReal (1 - t))⁻¹ := by simp
+        _ = ENNReal.ofReal ((1 - t)⁻¹) := by rw [ENNReal.ofReal_inv_of_pos hpos_1mt]
+        _ = ENNReal.ofReal p := by rw [hp_def]
+    have h_norm : ∀ x, ‖f x‖ = f x := fun x => abs_of_nonneg (hf_nonneg x)
+    simpa [ENNReal.toReal_ofReal (by linarith : 0 ≤ 1 - t), h_one_div, h_norm] using h
+  -- MemLp condition for g^{t} at exponent q = 1/t
+  have hg_memLp : MemLp (fun x => (g x) ^ t) (ENNReal.ofReal q) μ := by
+    have h := ((memLp_norm_rpow_iff (p := 1) h_ae_g hq_ne_zero hq_ne_top).mpr hg_memLp_one)
+    have h_one_div : (1 : ℝ≥0∞) / ENNReal.ofReal t = ENNReal.ofReal q := by
+      calc
+        (1 : ℝ≥0∞) / ENNReal.ofReal t = (ENNReal.ofReal t)⁻¹ := by simp
+        _ = ENNReal.ofReal (t⁻¹) := by rw [ENNReal.ofReal_inv_of_pos hpos_t]
+        _ = ENNReal.ofReal q := by rw [hq_def]
+    have h_norm : ∀ x, ‖g x‖ = g x := fun x => abs_of_nonneg (hg_nonneg x)
+    simpa [ENNReal.toReal_ofReal ht₀, h_one_div, h_norm] using h
+  -- Apply Holder's inequality
+  have h_holder := integral_mul_le_Lp_mul_Lq_of_nonneg hconj
+    (ae_of_all μ (fun x => Real.rpow_nonneg (hf_nonneg x) _))
+    (ae_of_all μ (fun x => Real.rpow_nonneg (hg_nonneg x) _))
+    hf_memLp hg_memLp
+  -- h_holder : ∫ f^{1-t} * g^{t} ≤ (∫ (f^{1-t})^p)^(1/p) * (∫ (g^{t})^q)^(1/q)
+  -- Note: the lemma writes (…)^(1/p) as (…)^(p⁻¹) in ℝ
+  -- Simplify (f^{1-t})^p = f and p⁻¹ = 1-t, similarly for g
+  have h_eq_f : (fun x : α => ((f x) ^ (1 - t)) ^ p) =ᵐ[μ] f := by
+    refine ae_of_all μ (fun x => ?_)
+    calc
+      ((f x) ^ (1 - t)) ^ p = (f x) ^ ((1 - t) * p) := by
+        rw [Real.rpow_mul (hf_nonneg x) (1 - t) p]
+      _ = (f x) ^ (1 : ℝ) := by
+        have hcalc : (1 - t) * p = (1 : ℝ) := by
+          rw [hp_def]
+          field_simp [hpos_1mt.ne.symm]
+        rw [hcalc]
+      _ = f x := by simp
+  have h_int_f : (∫ x, ((f x) ^ (1 - t)) ^ p ∂μ) = (∫ x, f x ∂μ) :=
+    integral_congr_ae h_eq_f
+  have h_inv_p : p⁻¹ = 1 - t := by
+    rw [hp_def, inv_inv]
+  have h_eq_g : (fun x : α => ((g x) ^ t) ^ q) =ᵐ[μ] g := by
+    refine ae_of_all μ (fun x => ?_)
+    calc
+      ((g x) ^ t) ^ q = (g x) ^ (t * q) := by
+        rw [Real.rpow_mul (hg_nonneg x) t q]
+      _ = (g x) ^ (1 : ℝ) := by
+        have hcalc : t * q = (1 : ℝ) := by
+          rw [hq_def]
+          field_simp [hpos_t.ne.symm]
+        rw [hcalc]
+      _ = g x := by simp
+  have h_int_g : (∫ x, ((g x) ^ t) ^ q ∂μ) = (∫ x, g x ∂μ) :=
+    integral_congr_ae h_eq_g
+  have h_inv_q : q⁻¹ = t := by
+    rw [hq_def, inv_inv]
+  -- Assemble the result
+  simpa [h_int_f, h_int_g, h_inv_p, h_inv_q] using h_holder
