@@ -565,6 +565,170 @@ lemma convexDistance_snoc_le_projection_add_one {n : ℕ} {Ω : Fin (n+1) → Ty
     -- Now use le_of_lt_add_sq_epsilon to conclude
     exact le_of_lt_add_sq_epsilon h_nonneg_dproj h_bound
 
+/-!
+# Blueprint Item 40.7: `convexDistance_snoc_empty_section_eq`
+
+When the ω-section of A is empty (and A is nonempty), the convex distance has the
+exact form
+
+  d_A(x, ω)² = d_B(x)² + 1,  where B = projectionSet A
+
+because every mismatch vector from (x, ω) to a point of A has last coordinate
+exactly 1, so the whole convex mismatch set lies in the hyperplane {last = 1}.
+-/
+
+/-- If a < (b + ε)² for all ε > 0 and 0 ≤ b, then a ≤ b². -/
+lemma le_of_lt_add_sq_eps {a b : ℝ} (hb : 0 ≤ b) (h : ∀ ε > 0, a < (b + ε) ^ 2) :
+    a ≤ b ^ 2 := by
+  have h' : ∀ δ > 0, a < b ^ 2 + δ := by
+    intro δ hδ
+    have hpos : 0 < 2 * b + 1 := by nlinarith
+    let ε := min 1 (δ / (2 * b + 1))
+    have hεpos : 0 < ε := lt_min_iff.mpr ⟨by norm_num, div_pos hδ hpos⟩
+    have hεle1 : ε ≤ 1 := min_le_left _ _
+    have hε_div : ε ≤ δ / (2 * b + 1) := min_le_right _ _
+    have hε_bound : ε * (2 * b + 1) ≤ δ := by
+      calc
+        ε * (2 * b + 1) ≤ (δ / (2 * b + 1)) * (2 * b + 1) :=
+          mul_le_mul_of_nonneg_right hε_div (by nlinarith)
+        _ = δ := by field_simp [hpos.ne.symm]
+    have h_quad : 2 * b * ε + ε ^ 2 ≤ ε * (2 * b + 1) := by nlinarith
+    have hε_main := h ε hεpos
+    have h_sq_expand : (b + ε) ^ 2 = b ^ 2 + 2 * b * ε + ε ^ 2 := by ring
+    rw [h_sq_expand] at hε_main
+    nlinarith
+  exact le_of_le_add_epsilon (fun δ hδ => (h' δ hδ).le)
+
+/-- When the ω-section of A is empty, every mismatch vector from `(x, ω)` to a point of
+A has last coordinate exactly 1. -/
+lemma mismatchVector_last_eq_one_of_empty_section {n : ℕ} {Ω : Fin (n+1) → Type*}
+    [∀ i, DecidableEq (Ω i)] (x : (i : Fin n) → Ω (Fin.castSucc i)) (ω : Ω (Fin.last n))
+    (A : Set ((i : Fin (n+1)) → Ω i)) (h_empty : sectionSet A ω = ∅)
+    (y : (i : Fin (n+1)) → Ω i) (hy : y ∈ A) :
+    (mismatchVector (Fin.snoc x ω) y) (Fin.last n) = 1 := by
+  have hy_last_ne : ω ≠ y (Fin.last n) := by
+    intro h_eq
+    have h_mem_sec : (fun i => y (Fin.castSucc i)) ∈ sectionSet A ω := by
+      dsimp [sectionSet]
+      rw [h_eq, ← Fin_snoc_eta y]
+      exact hy
+    rw [h_empty] at h_mem_sec
+    simp at h_mem_sec
+  rw [Fin_snoc_eta y]
+  rw [mismatchVector_snoc_last]
+  rw [if_neg hy_last_ne]
+
+/-- When the ω-section of A is empty, every element of the convex mismatch set
+`convexMismatchSet (Fin.snoc x ω) A` has last coordinate exactly 1.
+(All generators have last coordinate 1, and the hyperplane {last = 1} is convex.) -/
+lemma lastCoord_eq_one_of_empty_section {n : ℕ} {Ω : Fin (n+1) → Type*}
+    [∀ i, DecidableEq (Ω i)] (x : (i : Fin n) → Ω (Fin.castSucc i)) (ω : Ω (Fin.last n))
+    (A : Set ((i : Fin (n+1)) → Ω i)) (h_empty : sectionSet A ω = ∅)
+    (z : EuclideanSpace ℝ (Fin (n+1))) (hz : z ∈ convexMismatchSet (Fin.snoc x ω) A) :
+    lastCoordLM z = 1 := by
+  have h_gen : mismatchVector (Fin.snoc x ω) '' A ⊆ {z | lastCoordLM z = 1} := by
+    rintro z ⟨y, hy, rfl⟩
+    dsimp [lastCoordLM]
+    exact mismatchVector_last_eq_one_of_empty_section x ω A h_empty y hy
+  have h_conv : Convex ℝ {z : EuclideanSpace ℝ (Fin (n+1)) | lastCoordLM z = 1} := by
+    intro u hu v hv s hs0 t ht0 hsum
+    dsimp at hu hv ⊢
+    rw [map_add, map_smul, map_smul, smul_eq_mul, smul_eq_mul, hu, hv]
+    nlinarith [hsum]
+  exact (convexHull_min h_gen h_conv) hz
+
+/-- Blueprint Item 40.7: when the ω-section of A is empty (and A is nonempty),
+the convex distance satisfies the exact recursion
+
+  d_A(x, ω)² = d_B(x)² + 1,  where B = projectionSet A.
+
+The hypothesis `A.Nonempty` is needed: if `A = ∅` the identity reads `0 = 1`.
+Proof: every mismatch vector from (x, ω) to A has last coordinate 1 (the section is
+empty), so the convex mismatch set lies in the hyperplane {last = 1}. Hence for every
+w ∈ C_A, ‖w‖² = ‖projectLastLM w‖² + 1, and projecting w gives an element of C_B,
+so ‖w‖² ≥ d_B² + 1. Taking the infimum gives d_A² ≥ d_B² + 1; the reverse inequality
+is `convexDistance_snoc_le_projection_add_one`. -/
+theorem convexDistance_snoc_empty_section_eq {n : ℕ} {Ω : Fin (n+1) → Type*}
+    [∀ i, DecidableEq (Ω i)] (x : (i : Fin n) → Ω (Fin.castSucc i)) (ω : Ω (Fin.last n))
+    (A : Set ((i : Fin (n+1)) → Ω i)) (h_empty : sectionSet A ω = ∅)
+    (h_nonempty : A.Nonempty) :
+    (convexDistance (Fin.snoc x ω) A) ^ 2 =
+    (convexDistance x (projectionSet A)) ^ 2 + 1 := by
+  let dA := convexDistance (Fin.snoc x ω) A
+  let dproj := convexDistance x (projectionSet A)
+  let π := projectLastLM (n := n)
+  let C_A := convexMismatchSet (Fin.snoc x ω) A
+  let C_proj := convexMismatchSet x (projectionSet A)
+  have h_image_sub : π '' C_A ⊆ C_proj := by
+    have h_mismatch_image : π '' (mismatchVector (Fin.snoc x ω) '' A) ⊆
+        mismatchVector x '' (projectionSet A) := by
+      rintro z ⟨v, ⟨y, hy, rfl⟩, rfl⟩
+      let y_pref : (i : Fin n) → Ω (Fin.castSucc i) := fun i => y (Fin.castSucc i)
+      let y_last : Ω (Fin.last n) := y (Fin.last n)
+      have hy_eq' : y = Fin.snoc y_pref y_last := Fin_snoc_eta y
+      have hy_proj : y_pref ∈ projectionSet A := by
+        dsimp [projectionSet, y_pref]
+        have hy_snoc : Fin.snoc y_pref y_last ∈ A := by rwa [← hy_eq']
+        exact ⟨y_last, hy_snoc⟩
+      have hπ : π (mismatchVector (Fin.snoc x ω) y) = mismatchVector x y_pref := by
+        rw [hy_eq']
+        exact projectLast_mismatchVector x ω y_last y_pref
+      rw [hπ]
+      exact ⟨y_pref, hy_proj, rfl⟩
+    calc
+      π '' C_A = π '' (convexHull ℝ (mismatchVector (Fin.snoc x ω) '' A)) := rfl
+      _ = convexHull ℝ (π '' (mismatchVector (Fin.snoc x ω) '' A)) := by
+        rw [π.image_convexHull]
+      _ ⊆ convexHull ℝ (mismatchVector x '' (projectionSet A)) :=
+        convexHull_mono h_mismatch_image
+      _ = C_proj := rfl
+  -- The ≤ direction: already proved (t=0 case of the recursion).
+  have h_le : dA ^ 2 ≤ dproj ^ 2 + 1 := by
+    dsimp [dA, dproj]
+    exact convexDistance_snoc_le_projection_add_one x ω A
+  -- The ≥ direction: every w ∈ C_A has last coordinate 1, so
+  -- ‖w‖² = ‖π w‖² + 1 ≥ dproj² + 1.
+  have h_ge : dproj ^ 2 + 1 ≤ dA ^ 2 := by
+    apply le_of_lt_add_sq_eps (a := dproj ^ 2 + 1) (b := dA)
+    · exact convexDistance_nonneg (Fin.snoc x ω) A
+    · intro ε hε
+      have h_CA_nonempty : C_A.Nonempty := by
+        rcases h_nonempty with ⟨y, hy⟩
+        exact ⟨mismatchVector (Fin.snoc x ω) y, subset_convexHull ℝ
+          (mismatchVector (Fin.snoc x ω) '' A) ⟨y, hy, rfl⟩⟩
+      have h_lt : dA < dA + ε := by linarith
+      have h_lt' : Metric.infDist (0 : EuclideanSpace ℝ (Fin (n+1))) C_A < dA + ε := h_lt
+      rcases (Metric.infDist_lt_iff h_CA_nonempty).mp h_lt' with ⟨w, hw, hw_lt⟩
+      rw [dist_zero_left] at hw_lt
+      -- w ∈ C_A and ‖w‖ < dA + ε
+      have hw_sq_ge : dproj ^ 2 + 1 ≤ ‖w‖ ^ 2 := by
+        have h_last : lastCoordLM w = 1 :=
+          lastCoord_eq_one_of_empty_section x ω A h_empty w hw
+        have h_decomp : ‖w‖ ^ 2 = ‖π w‖ ^ 2 + 1 := by
+          have h := norm_sq_projectLast_add_last_sq w
+          have hlast : (EuclideanSpace.equiv (Fin (n+1)) ℝ) w (Fin.last n) = 1 := by
+            simpa [lastCoordLM] using h_last
+          rw [hlast] at h
+          simpa [π] using h
+        have hπw : π w ∈ C_proj := h_image_sub ⟨w, hw, rfl⟩
+        have hπw_norm_ge : dproj ^ 2 ≤ ‖π w‖ ^ 2 := by
+          have hπw_dist : dproj ≤ ‖π w‖ := by
+            dsimp [dproj, convexDistance, C_proj]
+            have hd := Metric.infDist_le_dist_of_mem (x := (0 : EuclideanSpace ℝ (Fin n))) hπw
+            simpa [dist_zero_left] using hd
+          have h_nonneg_dproj : 0 ≤ dproj := convexDistance_nonneg _ _
+          have h_nonneg_πw : 0 ≤ ‖π w‖ := norm_nonneg _
+          nlinarith
+        calc
+          dproj ^ 2 + 1 ≤ ‖π w‖ ^ 2 + 1 := by nlinarith
+          _ = ‖w‖ ^ 2 := by rw [← h_decomp]
+      have hw_sq_lt : ‖w‖ ^ 2 < (dA + ε) ^ 2 := by
+        have h_nonneg_w : 0 ≤ ‖w‖ := norm_nonneg _
+        nlinarith
+      exact lt_of_le_of_lt hw_sq_ge hw_sq_lt
+  dsimp [dA, dproj] at h_le h_ge ⊢
+  linarith
+
 /-- `scalar_optimization_two_valued` (Blueprint Item 40.10).
 Combines the t=0 (`convexDistance_snoc_le_projection_add_one`) and t=1
 (`convexDistance_snoc_section_nonempty_le`) cases with `Real.exp` monotonicity.
@@ -614,274 +778,261 @@ by
 
 /-- Key geometric recursion for Talagrand's convex distance (Blueprint Item 40.5).
 
-For any `t ∈ [0,1]`, `x` in the prefix product, `ω` in the last coordinate, and `A ⊆ Ω^{(n+1)}`:
+For any `t ∈ [0,1]`, `x` in the prefix product, `ω` in the last coordinate, and `A ⊆ Ω^{(n+1)}`
+with nonempty ω-section:
 
   d_A(x,ω)² ≤ (1-t)·d_proj(x)² + t·d_sec(x)² + (1-t)²
 
 where d_proj is the convex distance to `projectionSet A` and d_sec is the
 convex distance to `sectionSet A ω`.
 
-The general t case with nonempty section is fully proved using ε-approximate minimizers.
-The empty-section case for t ∈ (0,1] is deferred (not needed for the two-valued induction
-in Item 40.10, which only uses t=0 and t=1). -/
+The hypothesis `(sectionSet A ω).Nonempty` is essential: the empty-section case is false
+for t ∈ (0,1] in general (e.g. Ω={0,1}, A={(1,1)}, x=0, ω=0, t=1 gives 2 ≤ 0), so it is
+handled separately by `convexDistance_snoc_empty_section_eq` (Item 40.7), which gives the
+exact identity d_A(x,ω)² = d_proj(x)² + 1. -/
 theorem convexDistance_recursion {n : ℕ} {Ω : Fin (n+1) → Type*} [∀ i, DecidableEq (Ω i)]
     (x : (i : Fin n) → Ω (Fin.castSucc i)) (ω : Ω (Fin.last n))
-    (A : Set ((i : Fin (n+1)) → Ω i)) (t : ℝ) (ht₀ : 0 ≤ t) (ht₁ : t ≤ 1) :
+    (A : Set ((i : Fin (n+1)) → Ω i)) (h_sec : (sectionSet A ω).Nonempty) (t : ℝ)
+    (ht₀ : 0 ≤ t) (ht₁ : t ≤ 1) :
     (convexDistance (Fin.snoc x ω) A) ^ 2 ≤
     (1 - t) * (convexDistance x (projectionSet A)) ^ 2 +
     t * (convexDistance x (sectionSet A ω)) ^ 2 +
     (1 - t) ^ 2 := by
-  by_cases h_empty : A = ∅
-  · subst h_empty
-    simp [convexDistance_empty, projectionSet, sectionSet]
-    apply pow_two_nonneg
-  by_cases h_sec_nonempty : (sectionSet A ω).Nonempty
-  · -- Section is nonempty: prove via t=0 and t=1 bound interpolation
-    by_cases ht1 : t = 1
-    · subst ht1; simp
-      exact convexDistance_snoc_section_nonempty_le x ω A h_sec_nonempty
-    · by_cases ht0 : t = 0
-      · subst ht0; simp
-        exact convexDistance_snoc_le_projection_add_one x ω A
-      · -- General t ∈ (0,1), section is nonempty.
-        -- Use epsilon-approximate minimizers in the convex hulls.
-        -- Key insight: projectLastLM : C_A -> C_proj is surjective,
-        -- so we can lift z_proj in C_proj to w_proj in C_A with projectLastLM(w_proj) = z_proj.
-        -- Then w = (1-t)*w_proj + t*embedWithZero(z_sec) in C_A gives the bound.
-        let dproj := convexDistance x (projectionSet A)
-        let dsec := convexDistance x (sectionSet A ω)
-        have h_nonneg_dproj : 0 ≤ dproj := convexDistance_nonneg _ _
-        have h_nonneg_dsec : 0 ≤ dsec := convexDistance_nonneg _ _
-        -- A is nonempty (since h_empty : not A = empty)
-        have hA_nonempty : A.Nonempty := Set.nonempty_iff_ne_empty.mpr h_empty
-        -- projectionSet A is nonempty (since A is nonempty)
-        have h_proj_nonempty : (projectionSet A).Nonempty := by
-          rcases hA_nonempty with ⟨a, ha⟩
-          have ha_eta := Fin_snoc_eta a
-          refine ⟨fun i => a (Fin.castSucc i), a (Fin.last n), ?_⟩
-          rw [ha_eta] at ha; exact ha
-        -- If projectionSet = sectionSet, use the t=1 bound directly
-        by_cases h_proj_eq_sec : projectionSet A = sectionSet A ω
-        · have h_dA_sq_le : convexDistance (Fin.snoc x ω) A ^ 2 ≤ dsec ^ 2 :=
-            convexDistance_snoc_section_nonempty_le x ω A h_sec_nonempty
-          rw [h_proj_eq_sec]
-          nlinarith
-        · -- General case: projectionSet ≠ sectionSet. Use surjectivity lift.
-          let π := projectLastLM (n := n)
-          let C_A := convexMismatchSet (Fin.snoc x ω) A
-          let C_proj := convexMismatchSet x (projectionSet A)
-          let C_sec := convexMismatchSet x (sectionSet A ω)
-          -- Surjectivity: pi  C_A = C_proj
-          have h_surj : π '' C_A = C_proj := by
-            dsimp [π, C_A, C_proj, convexMismatchSet]
-            have h_img : projectLastLM '' (mismatchVector (Fin.snoc x ω) '' A) =
-                mismatchVector x '' (projectionSet A) := by
-              apply Set.Subset.antisymm
-              · rintro z ⟨v, ⟨y, hy, rfl⟩, rfl⟩
-                let y_pref : (i : Fin n) → Ω (Fin.castSucc i) := fun i => y (Fin.castSucc i)
-                let y_last : Ω (Fin.last n) := y (Fin.last n)
-                have hy_eq : y = Fin.snoc y_pref y_last := Fin_snoc_eta y
-                have hy_proj : y_pref ∈ projectionSet A := by
-                  dsimp [projectionSet, y_pref]
-                  refine ⟨y_last, ?_⟩
-                  rw [← hy_eq]; exact hy
-                have hπ : projectLastLM (mismatchVector (Fin.snoc x ω) y) = mismatchVector x y_pref := by
-                  rw [hy_eq]
-                  exact projectLast_mismatchVector x ω y_last y_pref
-                rw [hπ]
-                exact ⟨y_pref, hy_proj, rfl⟩
-              · rintro w ⟨y, hy, rfl⟩
-                rcases hy with ⟨ω', hy'⟩
-                refine ⟨mismatchVector (Fin.snoc x ω) (Fin.snoc y ω'), ?_, ?_⟩
-                · exact ⟨Fin.snoc y ω', hy', rfl⟩
-                · exact projectLast_mismatchVector x ω ω' y
-            calc
-              projectLastLM '' (convexHull ℝ (mismatchVector (Fin.snoc x ω) '' A)) =
-                  convexHull ℝ (projectLastLM '' (mismatchVector (Fin.snoc x ω) '' A)) :=
-                by rw [π.image_convexHull]
-              _ = convexHull ℝ (mismatchVector x '' (projectionSet A)) := by rw [h_img]
-          -- For any η > 0, prove the bound dA^2 < RHS + η
-          have h_bound : ∀ η > 0, convexDistance (Fin.snoc x ω) A ^ 2 <
-              (1 - t) * dproj ^ 2 + t * dsec ^ 2 + (1 - t) ^ 2 + η := by
-            intro η hη_pos
-            -- Set up δ = min(1, η/(2*C)) for epsilon scaling
-            let C := (1 - t) * dproj + t * dsec + 1
-            have hC_pos : 0 < C := by
-              have hC_nonneg : 0 ≤ (1 - t) * dproj + t * dsec := by
-                apply add_nonneg (mul_nonneg (by linarith) h_nonneg_dproj)
-                  (mul_nonneg ht₀ h_nonneg_dsec)
-              nlinarith
-            let δ := min 1 (η / (2 * C))
-            have hδ_pos : 0 < δ := by
-              refine lt_min_iff.mpr ⟨by norm_num, ?_⟩
-              exact div_pos hη_pos (by nlinarith)
-            have hδ_bound : δ * (2 * ((1 - t) * dproj + t * dsec) + δ) < η := by
-              have hδ_le_one : δ ≤ 1 := min_le_left _ _
-              have hδ_le_div : δ ≤ η / (2 * C) := min_le_right _ _
-              have h_factor_nonneg : 0 ≤ 2 * ((1 - t) * dproj + t * dsec) + 1 := by
-                have h_nonneg : 0 ≤ (1 - t) * dproj + t * dsec :=
-                  add_nonneg (mul_nonneg (by linarith) h_nonneg_dproj) (mul_nonneg ht₀ h_nonneg_dsec)
-                nlinarith
-              have h_aux : δ * (2 * ((1 - t) * dproj + t * dsec) + 1) < η := by
-                calc
-                  δ * (2 * ((1 - t) * dproj + t * dsec) + 1) ≤
-                      (η / (2 * C)) * (2 * ((1 - t) * dproj + t * dsec) + 1) :=
-                    mul_le_mul_of_nonneg_right hδ_le_div h_factor_nonneg
-                  _ = (η / (2 * C)) * (2 * C - 1) := by
-                    dsimp [C]; ring
-                  _ < (η / (2 * C)) * (2 * C) := by
-                    refine mul_lt_mul_of_pos_left (by nlinarith) (div_pos hη_pos (by nlinarith))
-                  _ = η := by field_simp [show 2 * C ≠ 0 from by nlinarith]
-              have hδ_sq_le_δ : δ ^ 2 ≤ δ := by
-                nlinarith
-              calc
-                δ * (2 * ((1 - t) * dproj + t * dsec) + δ) =
-                    δ * (2 * ((1 - t) * dproj + t * dsec) + 1) + (δ ^ 2 - δ) := by ring
-                _ ≤ δ * (2 * ((1 - t) * dproj + t * dsec) + 1) := by
-                  nlinarith
-                _ < η := h_aux
-            -- Get δ-approximate minimizer in C_proj
-            have h_nonempty_Cproj : C_proj.Nonempty := by
-              rcases h_proj_nonempty with ⟨y, hy⟩
-              refine ⟨mismatchVector x y, subset_convexHull ℝ
-                (mismatchVector x '' (projectionSet A)) ⟨y, hy, rfl⟩⟩
-            have h_proj_lt : Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) C_proj <
-                Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) C_proj + δ := by nlinarith
-            rcases (Metric.infDist_lt_iff h_nonempty_Cproj).mp h_proj_lt with ⟨z_proj, hz_proj, hz_proj_dist⟩
-            rw [dist_zero_left] at hz_proj_dist
-            have hz_proj_sq_bound : ‖z_proj‖ ^ 2 < (dproj + δ) ^ 2 := by
-              have h_nonneg : 0 ≤ ‖z_proj‖ := norm_nonneg _
-              have hdproj_def : dproj = Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) C_proj := rfl
-              rw [← hdproj_def] at hz_proj_dist
-              nlinarith
-            -- Lift z_proj to C_A via surjectivity of pi
-            rcases (Set.mem_image _ _ _).mp (by rw [h_surj]; exact hz_proj) with ⟨w_proj, hw_proj, hπ_eq⟩
-            -- hπ_eq : pi w_proj = z_proj, hw_proj : w_proj in C_A
-            -- Get δ-approximate minimizer in C_sec
-            have h_nonempty_Csec : C_sec.Nonempty := by
-              rcases h_sec_nonempty with ⟨y, hy⟩
-              refine ⟨mismatchVector x y, subset_convexHull ℝ
-                (mismatchVector x '' (sectionSet A ω)) ⟨y, hy, rfl⟩⟩
-            have h_sec_lt : Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) C_sec <
-                Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) C_sec + δ := by nlinarith
-            rcases (Metric.infDist_lt_iff h_nonempty_Csec).mp h_sec_lt with ⟨z_sec, hz_sec, hz_sec_dist⟩
-            rw [dist_zero_left] at hz_sec_dist
-            have hz_sec_sq_bound : ‖z_sec‖ ^ 2 < (dsec + δ) ^ 2 := by
-              have h_nonneg : 0 ≤ ‖z_sec‖ := norm_nonneg _
-              have hdsec_def : dsec = Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) C_sec := rfl
-              rw [← hdsec_def] at hz_sec_dist
-              nlinarith
-            -- Embed z_sec into C_A with last coord 0
-            let w_sec := embedWithZeroLM z_sec
-            have h_w_sec_mem : w_sec ∈ C_A := by
-              dsimp [w_sec, C_A, convexMismatchSet, embedWithZero]
-              have hmem : embedWithZeroLM z_sec ∈ embedWithZeroLM '' C_sec :=
-                ⟨z_sec, hz_sec, rfl⟩
-              have h_eq : embedWithZeroLM '' C_sec =
-                  convexHull ℝ (embedWithZeroLM '' (mismatchVector x '' (sectionSet A ω))) := by
-                dsimp [C_sec, convexMismatchSet]
-                rw [embedWithZeroLM.image_convexHull]
-              rw [h_eq] at hmem
-              refine convexHull_mono ?_ hmem
-              rintro u ⟨v, ⟨y, hy, rfl⟩, rfl⟩
-              have h_eq' : embedWithZeroLM (mismatchVector x y) = mismatchVector (Fin.snoc x ω) (Fin.snoc y ω) := by
-                simpa [embedWithZero] using embedWithZero_mismatchVector x y ω
-              rw [h_eq']
-              exact ⟨Fin.snoc y ω, hy, rfl⟩
-            -- Form w = (1-t)*w_proj + t*w_sec
-            let w := (1 - t) • w_proj + t • w_sec
-            have h_w_mem : w ∈ C_A := by
-              dsimp [C_A, convexMismatchSet]
-              have h_conv : Convex ℝ (convexHull ℝ (mismatchVector (Fin.snoc x ω) '' A)) :=
-                convex_convexHull ℝ _
-              have hpos1 : 0 ≤ 1 - t := by linarith
-              have hsum : (1 - t) + t = 1 := by ring
-              exact h_conv hw_proj h_w_sec_mem hpos1 ht₀ hsum
-            -- Properties of w
-            have h_projectLast_w : projectLastLM w = (1 - t) • z_proj + t • z_sec := by
-              dsimp [w, w_sec]
-              rw [map_add, map_smul, map_smul, hπ_eq]
-              have hπ_embedZero : projectLastLM (n := n) (embedWithZeroLM z_sec) = z_sec := by
-                dsimp [embedWithZeroLM, finSnocZeroLM, projectLastLM, restrictCastSuccLM]
-                ext i; simp
-              rw [hπ_embedZero]
-            have h_lastCoord_w : lastCoordLM w = (1 - t) * lastCoordLM w_proj := by
-              dsimp [w, w_sec]
-              rw [map_add, map_smul, map_smul, smul_eq_mul, smul_eq_mul]
-              have h_last_embedZero : lastCoordLM (n := n) (embedWithZeroLM z_sec) = 0 := by
-                dsimp [embedWithZeroLM, finSnocZeroLM, lastCoordLM]
-                simp
-              rw [h_last_embedZero]; ring
-            -- Norm squared decomposition
-            have h_norm_sq_w : ‖w‖ ^ 2 = ‖projectLastLM w‖ ^ 2 + (lastCoordLM w) ^ 2 := by
-              have h := norm_sq_projectLast_add_last_sq w
-              simpa [lastCoordLM] using h
-            rw [h_projectLast_w, h_lastCoord_w] at h_norm_sq_w
-            -- Convexity of squared norm
-            have h_convex_norm : ‖(1 - t) • z_proj + t • z_sec‖ ^ 2 ≤
-                (1 - t) * ‖z_proj‖ ^ 2 + t * ‖z_sec‖ ^ 2 := by
-              simpa using convexity_norm_sq z_proj z_sec t ht₀ ht₁
-            -- Bound lastCoord term: |(1-t)*lastCoord(w_proj)| ≤ 1-t
-            have h_lastCoord_proj_sq_le_one : (lastCoordLM w_proj) ^ 2 ≤ 1 :=
-              last_coord_sq_le_one x ω A w_proj hw_proj
-            have h_last_sq_bound : ((1 - t) * lastCoordLM w_proj) ^ 2 ≤ (1 - t) ^ 2 := by
-              calc
-                ((1 - t) * lastCoordLM w_proj) ^ 2 = (1 - t) ^ 2 * (lastCoordLM w_proj) ^ 2 := by ring
-                _ ≤ (1 - t) ^ 2 * 1 := mul_le_mul_of_nonneg_left h_lastCoord_proj_sq_le_one
-                  (by nlinarith [ht₀, ht₁])
-                _ = (1 - t) ^ 2 := by ring
-            -- dA ≤ ||w|| since w in C_A
-            have h_dA_sq_le_norm_sq_w : convexDistance (Fin.snoc x ω) A ^ 2 ≤ ‖w‖ ^ 2 := by
-              have h_dA_le : convexDistance (Fin.snoc x ω) A ≤ ‖w‖ := by
-                dsimp [convexDistance]
-                have h_infDist_le :
-                    Metric.infDist (0 : EuclideanSpace ℝ (Fin (n+1))) C_A ≤ dist 0 w :=
-                  Metric.infDist_le_dist_of_mem h_w_mem
-                simpa [dist_zero_left] using h_infDist_le
-              have h_nonneg_dA : 0 ≤ convexDistance (Fin.snoc x ω) A := convexDistance_nonneg _ _
-              nlinarith
-            -- Chain all inequalities
-            calc
-              convexDistance (Fin.snoc x ω) A ^ 2 ≤ ‖w‖ ^ 2 := h_dA_sq_le_norm_sq_w
-              _ = ‖(1 - t) • z_proj + t • z_sec‖ ^ 2 + ((1 - t) * lastCoordLM w_proj) ^ 2 := h_norm_sq_w
-              _ ≤ ((1 - t) * ‖z_proj‖ ^ 2 + t * ‖z_sec‖ ^ 2) + (1 - t) ^ 2 := by nlinarith [h_convex_norm, h_last_sq_bound]
-              _ < ((1 - t) * (dproj + δ) ^ 2 + t * (dsec + δ) ^ 2) + (1 - t) ^ 2 := by
-                have h1mt_pos : 0 < 1 - t := by
-                  have : t < 1 := by
-                    by_contra! hge; apply ht1; linarith
-                  linarith
-                have ht_pos : 0 < t := by
-                  by_contra! hle; apply ht0; linarith
-                have h_term1 : (1 - t) * ‖z_proj‖ ^ 2 < (1 - t) * (dproj + δ) ^ 2 := by
-                  nlinarith
-                have h_term2 : t * ‖z_sec‖ ^ 2 < t * (dsec + δ) ^ 2 := by
-                  nlinarith
-                have h_base : (1 - t) * ‖z_proj‖ ^ 2 + t * ‖z_sec‖ ^ 2 <
-                    (1 - t) * (dproj + δ) ^ 2 + t * (dsec + δ) ^ 2 :=
-                  add_lt_add h_term1 h_term2
-                linarith
-              _ = ((1 - t) * dproj ^ 2 + t * dsec ^ 2 + (1 - t) ^ 2) +
-                  δ * (2 * ((1 - t) * dproj + t * dsec) + δ) := by
-                ring
-              _ < ((1 - t) * dproj ^ 2 + t * dsec ^ 2 + (1 - t) ^ 2) + η := by
-                linarith
-          -- Since bound holds for all η > 0, the inequality holds
-          apply le_of_le_add_epsilon
-          intro ε hε
-          have hlt := h_bound ε hε
-          simpa [dproj, dsec] using hlt.le
-  · -- Section is empty: the inequality does not hold in general when section is empty.
-    -- Only t=0 is proved; for t ∈ (0,1], this case is deferred (not needed for Item 40.10).
-    have h_sec_empty : sectionSet A ω = (∅ : Set _) := Set.not_nonempty_iff_eq_empty.mp h_sec_nonempty
-    have h_sec_zero : convexDistance x (sectionSet A ω) = 0 := by
-      simp [h_sec_empty, convexDistance_empty]
-    rw [h_sec_zero]
-    by_cases ht0 : t = 0
+  by_cases ht1 : t = 1
+  · subst ht1; simp
+    exact convexDistance_snoc_section_nonempty_le x ω A h_sec
+  · by_cases ht0 : t = 0
     · subst ht0; simp
       exact convexDistance_snoc_le_projection_add_one x ω A
-    · -- t ∈ (0,1]: the inequality does not hold in general when section is empty.
-      -- This case is not needed for the two-valued induction (Item 40.10).
-      sorry
+    · -- General t ∈ (0,1), section is nonempty.
+      -- Use epsilon-approximate minimizers in the convex hulls.
+      -- Key insight: projectLastLM : C_A -> C_proj is surjective,
+      -- so we can lift z_proj in C_proj to w_proj in C_A with projectLastLM(w_proj) = z_proj.
+      -- Then w = (1-t)*w_proj + t*embedWithZero(z_sec) in C_A gives the bound.
+      let dproj := convexDistance x (projectionSet A)
+      let dsec := convexDistance x (sectionSet A ω)
+      have h_nonneg_dproj : 0 ≤ dproj := convexDistance_nonneg _ _
+      have h_nonneg_dsec : 0 ≤ dsec := convexDistance_nonneg _ _
+      -- A is nonempty (since the ω-section is nonempty)
+      have hA_nonempty : A.Nonempty := by
+        rcases h_sec with ⟨y, hy⟩
+        exact ⟨Fin.snoc y ω, hy⟩
+      -- projectionSet A is nonempty (since A is nonempty)
+      have h_proj_nonempty : (projectionSet A).Nonempty := by
+        rcases hA_nonempty with ⟨a, ha⟩
+        have ha_eta := Fin_snoc_eta a
+        refine ⟨fun i => a (Fin.castSucc i), a (Fin.last n), ?_⟩
+        rw [ha_eta] at ha; exact ha
+      -- If projectionSet = sectionSet, use the t=1 bound directly
+      by_cases h_proj_eq_sec : projectionSet A = sectionSet A ω
+      · have h_dA_sq_le : convexDistance (Fin.snoc x ω) A ^ 2 ≤ dsec ^ 2 :=
+          convexDistance_snoc_section_nonempty_le x ω A h_sec
+        rw [h_proj_eq_sec]
+        nlinarith
+      · -- General case: projectionSet ≠ sectionSet. Use surjectivity lift.
+        let π := projectLastLM (n := n)
+        let C_A := convexMismatchSet (Fin.snoc x ω) A
+        let C_proj := convexMismatchSet x (projectionSet A)
+        let C_sec := convexMismatchSet x (sectionSet A ω)
+        -- Surjectivity: pi  C_A = C_proj
+        have h_surj : π '' C_A = C_proj := by
+          dsimp [π, C_A, C_proj, convexMismatchSet]
+          have h_img : projectLastLM '' (mismatchVector (Fin.snoc x ω) '' A) =
+              mismatchVector x '' (projectionSet A) := by
+            apply Set.Subset.antisymm
+            · rintro z ⟨v, ⟨y, hy, rfl⟩, rfl⟩
+              let y_pref : (i : Fin n) → Ω (Fin.castSucc i) := fun i => y (Fin.castSucc i)
+              let y_last : Ω (Fin.last n) := y (Fin.last n)
+              have hy_eq : y = Fin.snoc y_pref y_last := Fin_snoc_eta y
+              have hy_proj : y_pref ∈ projectionSet A := by
+                dsimp [projectionSet, y_pref]
+                refine ⟨y_last, ?_⟩
+                rw [← hy_eq]; exact hy
+              have hπ : projectLastLM (mismatchVector (Fin.snoc x ω) y) = mismatchVector x y_pref := by
+                rw [hy_eq]
+                exact projectLast_mismatchVector x ω y_last y_pref
+              rw [hπ]
+              exact ⟨y_pref, hy_proj, rfl⟩
+            · rintro w ⟨y, hy, rfl⟩
+              rcases hy with ⟨ω', hy'⟩
+              refine ⟨mismatchVector (Fin.snoc x ω) (Fin.snoc y ω'), ?_, ?_⟩
+              · exact ⟨Fin.snoc y ω', hy', rfl⟩
+              · exact projectLast_mismatchVector x ω ω' y
+          calc
+            projectLastLM '' (convexHull ℝ (mismatchVector (Fin.snoc x ω) '' A)) =
+                convexHull ℝ (projectLastLM '' (mismatchVector (Fin.snoc x ω) '' A)) :=
+              by rw [π.image_convexHull]
+            _ = convexHull ℝ (mismatchVector x '' (projectionSet A)) := by rw [h_img]
+        -- For any η > 0, prove the bound dA^2 < RHS + η
+        have h_bound : ∀ η > 0, convexDistance (Fin.snoc x ω) A ^ 2 <
+            (1 - t) * dproj ^ 2 + t * dsec ^ 2 + (1 - t) ^ 2 + η := by
+          intro η hη_pos
+          -- Set up δ = min(1, η/(2*C)) for epsilon scaling
+          let C := (1 - t) * dproj + t * dsec + 1
+          have hC_pos : 0 < C := by
+            have hC_nonneg : 0 ≤ (1 - t) * dproj + t * dsec := by
+              apply add_nonneg (mul_nonneg (by linarith) h_nonneg_dproj)
+                (mul_nonneg ht₀ h_nonneg_dsec)
+            nlinarith
+          let δ := min 1 (η / (2 * C))
+          have hδ_pos : 0 < δ := by
+            refine lt_min_iff.mpr ⟨by norm_num, ?_⟩
+            exact div_pos hη_pos (by nlinarith)
+          have hδ_bound : δ * (2 * ((1 - t) * dproj + t * dsec) + δ) < η := by
+            have hδ_le_one : δ ≤ 1 := min_le_left _ _
+            have hδ_le_div : δ ≤ η / (2 * C) := min_le_right _ _
+            have h_factor_nonneg : 0 ≤ 2 * ((1 - t) * dproj + t * dsec) + 1 := by
+              have h_nonneg : 0 ≤ (1 - t) * dproj + t * dsec :=
+                add_nonneg (mul_nonneg (by linarith) h_nonneg_dproj) (mul_nonneg ht₀ h_nonneg_dsec)
+              nlinarith
+            have h_aux : δ * (2 * ((1 - t) * dproj + t * dsec) + 1) < η := by
+              calc
+                δ * (2 * ((1 - t) * dproj + t * dsec) + 1) ≤
+                    (η / (2 * C)) * (2 * ((1 - t) * dproj + t * dsec) + 1) :=
+                  mul_le_mul_of_nonneg_right hδ_le_div h_factor_nonneg
+                _ = (η / (2 * C)) * (2 * C - 1) := by
+                  dsimp [C]; ring
+                _ < (η / (2 * C)) * (2 * C) := by
+                  refine mul_lt_mul_of_pos_left (by nlinarith) (div_pos hη_pos (by nlinarith))
+                _ = η := by field_simp [show 2 * C ≠ 0 from by nlinarith]
+            have hδ_sq_le_δ : δ ^ 2 ≤ δ := by
+              nlinarith
+            calc
+              δ * (2 * ((1 - t) * dproj + t * dsec) + δ) =
+                  δ * (2 * ((1 - t) * dproj + t * dsec) + 1) + (δ ^ 2 - δ) := by ring
+              _ ≤ δ * (2 * ((1 - t) * dproj + t * dsec) + 1) := by
+                nlinarith
+              _ < η := h_aux
+          -- Get δ-approximate minimizer in C_proj
+          have h_nonempty_Cproj : C_proj.Nonempty := by
+            rcases h_proj_nonempty with ⟨y, hy⟩
+            refine ⟨mismatchVector x y, subset_convexHull ℝ
+              (mismatchVector x '' (projectionSet A)) ⟨y, hy, rfl⟩⟩
+          have h_proj_lt : Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) C_proj <
+              Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) C_proj + δ := by nlinarith
+          rcases (Metric.infDist_lt_iff h_nonempty_Cproj).mp h_proj_lt with ⟨z_proj, hz_proj, hz_proj_dist⟩
+          rw [dist_zero_left] at hz_proj_dist
+          have hz_proj_sq_bound : ‖z_proj‖ ^ 2 < (dproj + δ) ^ 2 := by
+            have h_nonneg : 0 ≤ ‖z_proj‖ := norm_nonneg _
+            have hdproj_def : dproj = Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) C_proj := rfl
+            rw [← hdproj_def] at hz_proj_dist
+            nlinarith
+          -- Lift z_proj to C_A via surjectivity of pi
+          rcases (Set.mem_image _ _ _).mp (by rw [h_surj]; exact hz_proj) with ⟨w_proj, hw_proj, hπ_eq⟩
+          -- hπ_eq : pi w_proj = z_proj, hw_proj : w_proj in C_A
+          -- Get δ-approximate minimizer in C_sec
+          have h_nonempty_Csec : C_sec.Nonempty := by
+            rcases h_sec with ⟨y, hy⟩
+            refine ⟨mismatchVector x y, subset_convexHull ℝ
+              (mismatchVector x '' (sectionSet A ω)) ⟨y, hy, rfl⟩⟩
+          have h_sec_lt : Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) C_sec <
+              Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) C_sec + δ := by nlinarith
+          rcases (Metric.infDist_lt_iff h_nonempty_Csec).mp h_sec_lt with ⟨z_sec, hz_sec, hz_sec_dist⟩
+          rw [dist_zero_left] at hz_sec_dist
+          have hz_sec_sq_bound : ‖z_sec‖ ^ 2 < (dsec + δ) ^ 2 := by
+            have h_nonneg : 0 ≤ ‖z_sec‖ := norm_nonneg _
+            have hdsec_def : dsec = Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) C_sec := rfl
+            rw [← hdsec_def] at hz_sec_dist
+            nlinarith
+          -- Embed z_sec into C_A with last coord 0
+          let w_sec := embedWithZeroLM z_sec
+          have h_w_sec_mem : w_sec ∈ C_A := by
+            dsimp [w_sec, C_A, convexMismatchSet, embedWithZero]
+            have hmem : embedWithZeroLM z_sec ∈ embedWithZeroLM '' C_sec :=
+              ⟨z_sec, hz_sec, rfl⟩
+            have h_eq : embedWithZeroLM '' C_sec =
+                convexHull ℝ (embedWithZeroLM '' (mismatchVector x '' (sectionSet A ω))) := by
+              dsimp [C_sec, convexMismatchSet]
+              rw [embedWithZeroLM.image_convexHull]
+            rw [h_eq] at hmem
+            refine convexHull_mono ?_ hmem
+            rintro u ⟨v, ⟨y, hy, rfl⟩, rfl⟩
+            have h_eq' : embedWithZeroLM (mismatchVector x y) = mismatchVector (Fin.snoc x ω) (Fin.snoc y ω) := by
+              simpa [embedWithZero] using embedWithZero_mismatchVector x y ω
+            rw [h_eq']
+            exact ⟨Fin.snoc y ω, hy, rfl⟩
+          -- Form w = (1-t)*w_proj + t*w_sec
+          let w := (1 - t) • w_proj + t • w_sec
+          have h_w_mem : w ∈ C_A := by
+            dsimp [C_A, convexMismatchSet]
+            have h_conv : Convex ℝ (convexHull ℝ (mismatchVector (Fin.snoc x ω) '' A)) :=
+              convex_convexHull ℝ _
+            have hpos1 : 0 ≤ 1 - t := by linarith
+            have hsum : (1 - t) + t = 1 := by ring
+            exact h_conv hw_proj h_w_sec_mem hpos1 ht₀ hsum
+          -- Properties of w
+          have h_projectLast_w : projectLastLM w = (1 - t) • z_proj + t • z_sec := by
+            dsimp [w, w_sec]
+            rw [map_add, map_smul, map_smul, hπ_eq]
+            have hπ_embedZero : projectLastLM (n := n) (embedWithZeroLM z_sec) = z_sec := by
+              dsimp [embedWithZeroLM, finSnocZeroLM, projectLastLM, restrictCastSuccLM]
+              ext i; simp
+            rw [hπ_embedZero]
+          have h_lastCoord_w : lastCoordLM w = (1 - t) * lastCoordLM w_proj := by
+            dsimp [w, w_sec]
+            rw [map_add, map_smul, map_smul, smul_eq_mul, smul_eq_mul]
+            have h_last_embedZero : lastCoordLM (n := n) (embedWithZeroLM z_sec) = 0 := by
+              dsimp [embedWithZeroLM, finSnocZeroLM, lastCoordLM]
+              simp
+            rw [h_last_embedZero]; ring
+          -- Norm squared decomposition
+          have h_norm_sq_w : ‖w‖ ^ 2 = ‖projectLastLM w‖ ^ 2 + (lastCoordLM w) ^ 2 := by
+            have h := norm_sq_projectLast_add_last_sq w
+            simpa [lastCoordLM] using h
+          rw [h_projectLast_w, h_lastCoord_w] at h_norm_sq_w
+          -- Convexity of squared norm
+          have h_convex_norm : ‖(1 - t) • z_proj + t • z_sec‖ ^ 2 ≤
+              (1 - t) * ‖z_proj‖ ^ 2 + t * ‖z_sec‖ ^ 2 := by
+            simpa using convexity_norm_sq z_proj z_sec t ht₀ ht₁
+          -- Bound lastCoord term: |(1-t)*lastCoord(w_proj)| ≤ 1-t
+          have h_lastCoord_proj_sq_le_one : (lastCoordLM w_proj) ^ 2 ≤ 1 :=
+            last_coord_sq_le_one x ω A w_proj hw_proj
+          have h_last_sq_bound : ((1 - t) * lastCoordLM w_proj) ^ 2 ≤ (1 - t) ^ 2 := by
+            calc
+              ((1 - t) * lastCoordLM w_proj) ^ 2 = (1 - t) ^ 2 * (lastCoordLM w_proj) ^ 2 := by ring
+              _ ≤ (1 - t) ^ 2 * 1 := mul_le_mul_of_nonneg_left h_lastCoord_proj_sq_le_one
+                (by nlinarith [ht₀, ht₁])
+              _ = (1 - t) ^ 2 := by ring
+          -- dA ≤ ||w|| since w in C_A
+          have h_dA_sq_le_norm_sq_w : convexDistance (Fin.snoc x ω) A ^ 2 ≤ ‖w‖ ^ 2 := by
+            have h_dA_le : convexDistance (Fin.snoc x ω) A ≤ ‖w‖ := by
+              dsimp [convexDistance]
+              have h_infDist_le :
+                  Metric.infDist (0 : EuclideanSpace ℝ (Fin (n+1))) C_A ≤ dist 0 w :=
+                Metric.infDist_le_dist_of_mem h_w_mem
+              simpa [dist_zero_left] using h_infDist_le
+            have h_nonneg_dA : 0 ≤ convexDistance (Fin.snoc x ω) A := convexDistance_nonneg _ _
+            nlinarith
+          -- Chain all inequalities
+          calc
+            convexDistance (Fin.snoc x ω) A ^ 2 ≤ ‖w‖ ^ 2 := h_dA_sq_le_norm_sq_w
+            _ = ‖(1 - t) • z_proj + t • z_sec‖ ^ 2 + ((1 - t) * lastCoordLM w_proj) ^ 2 := h_norm_sq_w
+            _ ≤ ((1 - t) * ‖z_proj‖ ^ 2 + t * ‖z_sec‖ ^ 2) + (1 - t) ^ 2 := by nlinarith [h_convex_norm, h_last_sq_bound]
+            _ < ((1 - t) * (dproj + δ) ^ 2 + t * (dsec + δ) ^ 2) + (1 - t) ^ 2 := by
+              have h1mt_pos : 0 < 1 - t := by
+                have : t < 1 := by
+                  by_contra! hge; apply ht1; linarith
+                linarith
+              have ht_pos : 0 < t := by
+                by_contra! hle; apply ht0; linarith
+              have h_term1 : (1 - t) * ‖z_proj‖ ^ 2 < (1 - t) * (dproj + δ) ^ 2 := by
+                nlinarith
+              have h_term2 : t * ‖z_sec‖ ^ 2 < t * (dsec + δ) ^ 2 := by
+                nlinarith
+              have h_base : (1 - t) * ‖z_proj‖ ^ 2 + t * ‖z_sec‖ ^ 2 <
+                  (1 - t) * (dproj + δ) ^ 2 + t * (dsec + δ) ^ 2 :=
+                add_lt_add h_term1 h_term2
+              linarith
+            _ = ((1 - t) * dproj ^ 2 + t * dsec ^ 2 + (1 - t) ^ 2) +
+                δ * (2 * ((1 - t) * dproj + t * dsec) + δ) := by
+              ring
+            _ < ((1 - t) * dproj ^ 2 + t * dsec ^ 2 + (1 - t) ^ 2) + η := by
+              linarith
+        -- Since bound holds for all η > 0, the inequality holds
+        apply le_of_le_add_epsilon
+        intro ε hε
+        have hlt := h_bound ε hε
+        simpa [dproj, dsec] using hlt.le
 
 /-! ## Main Theorem: Measure Decomposition (Blueprint Item 60.1) -/
 
