@@ -91,3 +91,11 @@ def convexDistance {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
 theorem convexDistance_nonneg {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
     (x : (i : Fin n) → Ω i) (A : Set ((i : Fin n) → Ω i)) : 0 ≤ convexDistance x A :=
   Metric.infDist_nonneg
+
+/-- If `x ∈ A`, then `convexDistance x A = 0`. -/
+theorem convexDistance_zero_of_mem {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
+    (x : (i : Fin n) → Ω i) (A : Set ((i : Fin n) → Ω i)) (h : x ∈ A) : convexDistance x A = 0 := by
+  rw [convexDistance]
+  apply Metric.infDist_zero_of_mem
+  apply subset_convexHull ℝ
+  exact ⟨x, h, mismatchVector_self x⟩
