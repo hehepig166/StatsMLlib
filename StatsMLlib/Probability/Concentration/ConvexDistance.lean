@@ -157,6 +157,14 @@ def projectionSet {n : ℕ} {Ω : Fin (n+1) → Type*} [∀ i, DecidableEq (Ω i
     Set ((i : Fin n) → Ω (Fin.castSucc i)) :=
   {x | ∃ ω, Fin.snoc x ω ∈ A}
 
+/-- Pointwise equality: `A.indicator 1 (Fin.snoc x ω) = (sectionSet A ω).indicator 1 x`.
+Blueprint item 60.12 prep (indicator_snoc lemma). -/
+lemma indicator_snoc {n : ℕ} {Ω : Fin (n+1) → Type*} [∀ i, DecidableEq (Ω i)]
+    (A : Set ((i : Fin (n+1)) → Ω i)) (x : (i : Fin n) → Ω (Fin.castSucc i)) (ω : Ω (Fin.last n)) :
+    (A.indicator (fun _ => (1 : ℝ))) (Fin.snoc x ω) =
+    ((sectionSet A ω).indicator (fun _ => (1 : ℝ))) x := by
+  simp [sectionSet, Set.indicator]
+
 /-! ## Core Lemmas (Blueprint Item 40.5): Convex Distance Recursion
   t=0 and t=1 cases proved; general t deferred.
 -/
@@ -1044,3 +1052,56 @@ theorem exp_holder {α : Type*} [MeasurableSpace α] {μ : Measure α}
     rw [hq_def, inv_inv]
   -- Assemble the result
   simpa [h_int_f, h_int_g, h_inv_p, h_inv_q] using h_holder
+
+/-! ## Main Theorem: Measure Decomposition (Blueprint Item 60.12) -/
+
+/-- Measure decomposition of A via Fin.snoc:
+`S = Σ ω, q ω * x_sec ω` where S = μ(A).toReal, q ω = μ_last({ω}).toReal,
+x_sec ω = P(A_ω).toReal. (Blueprint 60.12) -/
+theorem measure_decomposition_S {n : ℕ} {Ω : Fin (n+1) → Type*}
+    [∀ i, MeasurableSpace (Ω i)] [∀ i, DecidableEq (Ω i)]
+    [∀ i, Fintype (Ω i)] [∀ i, MeasurableSingletonClass (Ω i)]
+    (μ : (i : Fin (n+1)) → Measure (Ω i)) [∀ i, IsProbabilityMeasure (μ i)]
+    (A : Set ((i : Fin (n+1)) → Ω i)) :
+    let S := (Measure.pi μ A).toReal
+    let q (ω : Ω (Fin.last n)) := (μ (Fin.last n) {ω}).toReal
+    let x_sec (ω : Ω (Fin.last n)) :=
+      ((Measure.pi (fun i : Fin n => μ (Fin.castSucc i))) (sectionSet A ω)).toReal
+    S = ∑ ω, q ω * x_sec ω := by
+  intro S q x_sec
+  set f := A.indicator (1 : ((i : Fin (n+1)) → Ω i) → ℝ) with hf_def
+  -- Step 1: f is integrable (finite discrete probability space → all functions integrable)
+  have hf_int : Integrable f (Measure.pi μ) :=
+    Integrable.of_finite (f := f) (μ := Measure.pi μ)
+  -- Step 2: apply snoc decomposition theorem (Blueprint 60.1)
+  have h_decomp := measure_pi_snoc_decomposition μ f hf_int
+  -- Step 3: LHS simplifies to S via integral_indicator_one
+  have hLHS : ∫ x, f x ∂(Measure.pi μ) = S := by
+    dsimp [S, f]
+    simpa [measureReal_def] using integral_indicator_one (MeasurableSet.of_discrete (s := A))
+  -- Step 4: inner integrand simplifies to x_sec ω via indicator_snoc + integral_indicator_one
+  have hInner : ∀ ω, ∫ x, f (Fin.snoc x ω) ∂(Measure.pi (fun i : Fin n => μ (Fin.castSucc i))) = x_sec ω := by
+    intro ω
+    dsimp [f, x_sec]
+    have hmeas : MeasurableSet (sectionSet A ω) :=
+      MeasurableSet.of_discrete (s := sectionSet A ω)
+    calc
+      ∫ x, (A.indicator 1) (Fin.snoc x ω) ∂(Measure.pi (fun i : Fin n => μ (Fin.castSucc i)))
+          = ∫ x, ((sectionSet A ω).indicator 1) x ∂(Measure.pi (fun i : Fin n => μ (Fin.castSucc i))) := by
+        refine integral_congr_ae (ae_of_all _ (fun x => ?_))
+        simp [sectionSet, Set.indicator]
+      _ = ((Measure.pi (fun i : Fin n => μ (Fin.castSucc i))) (sectionSet A ω)).toReal := by
+        simpa [measureReal_def] using integral_indicator_one hmeas
+  -- Step 5: outer integral = sum via integral_fintype
+  have hOuter : ∫ ω, x_sec ω ∂(μ (Fin.last n)) = ∑ ω, q ω * x_sec ω := by
+    dsimp [q]
+    have h_int_outer : Integrable x_sec (μ (Fin.last n)) :=
+      Integrable.of_finite (f := x_sec) (μ := μ (Fin.last n))
+    simpa [measureReal_def, smul_eq_mul] using integral_fintype h_int_outer
+  -- Combine
+  calc
+    S = ∫ x, f x ∂(Measure.pi μ) := by rw [hLHS]
+    _ = ∫ ω, ∫ x, f (Fin.snoc x ω) ∂(Measure.pi (fun i : Fin n => μ (Fin.castSucc i))) ∂(μ (Fin.last n)) := h_decomp
+    _ = ∫ ω, x_sec ω ∂(μ (Fin.last n)) := by
+      refine integral_congr_ae (ae_of_all (μ (Fin.last n)) hInner)
+    _ = ∑ ω, q ω * x_sec ω := hOuter
