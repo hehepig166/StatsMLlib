@@ -1923,7 +1923,7 @@ theorem talagrand_convexDistance {n : ℕ} {Ω : Fin n → Type*}
       _ ≤ 1 := h_total_bound
 
 /-!
-# Talagrand Convex Distance: Tail Corollaries (Blueprint Items 80.1, 80.5, 80.10, 80.15, 80.16, 80.20)
+# Talagrand Convex Distance: Tail Corollaries (Blueprint Items 80.1, 80.5, 80.10, 80.15, 80.16, 80.20, 80.25)
 
 ## Main theorem
 
@@ -1938,10 +1938,11 @@ theorem talagrand_convexDistance {n : ℕ} {Ω : Fin n → Type*}
 * `talagrand_convexDistance_tail_half` (Item 80.5) — when `μ(A) ≥ 1/2`
   `μ({x : d_A(x) ≥ t}) ≤ 2 exp(-t²/4)`.
 * `talagrand_convexDistance_tail_neg` (Item 80.10) — complement form: apply 80.5 to `Aᶜ`.
-* `talagrand_convexDistance_two_sided` (Item 80.16; restructured from 80.15) — pair
-  of independent implications: `μ(A) ≥ 1/2` yields the `d_A` tail bound and
-  `μ(Aᶜ) ≥ 1/2` yields the `d_{Aᶜ}` tail bound; both antecedents together force
-  `μ(A) = μ(Aᶜ) = 1/2`.
+* `talagrand_convexDistance_two_sided` (Item 80.25; restructured from 80.16) —
+  pair of independent implications: `μ(A) ≥ 1/2` yields the `d_A` tail bound and
+  `μ(Aᶜ) ≥ 1/2` yields the `d_{Aᶜ}` tail bound, with nonemptiness derived from
+  the antecedents (no explicit `hA`/`hAc` hypotheses); both antecedents together
+  force `μ(A) = μ(Aᶜ) = 1/2`.
 * `talagrand_convexDistance_integral_le_one_div` (Item 80.20) — conditional form
   `∫ exp(d_A²/4) dμ ≤ 1 / μ(A)` under `0 < μ(A)`.
 -/
@@ -2065,7 +2066,7 @@ Under the hypotheses of the main theorem, if `0 < μ(A)`:
   `∫_Ω exp(d_A(x)² / 4) dμ(x) ≤ 1 / μ(A)`.
 
 This is the correct conditional form of the "`1 / μ(A)`" equivalence claimed in
-the main theorem's docstring (GPT-review point 2): without the positivity
+the main theorem's docstring: without the positivity
 condition the claim is false, since in Lean's reals `1 / 0 = 0` and the integral
 is not `≤ 0` in general. Proof: the main theorem `talagrand_convexDistance`
 (Item 60.10) gives `μ(A) · ∫ exp(d_A²/4) dμ ≤ 1`; dividing by `μ(A) > 0` via
@@ -2079,33 +2080,51 @@ theorem talagrand_convexDistance_integral_le_one_div {n : ℕ} {Ω : Fin n → T
     ∫ x, Real.exp ((convexDistance x A) ^ 2 / 4) ∂(Measure.pi μ) ≤ 1 / (Measure.pi μ A).toReal := by
   exact (le_div_iff₀ hμ).2 (by simpa [mul_comm] using talagrand_convexDistance (μ := μ) A hA)
 
-/-- **Talagrand two-sided tail bound** (Blueprint Item 80.16; restructured from 80.15).
+/-- **Talagrand two-sided tail bound** (Blueprint Item 80.25; restructured from 80.16).
 
 Each side is an independent implication:
 
   `1/2 ≤ μ(A)` implies `μ({x | d_A(x) ≥ t}) ≤ 2 exp(-t²/4)`, and
   `1/2 ≤ μ(Aᶜ)` implies `μ({x | d_{Aᶜ}(x) ≥ t}) ≤ 2 exp(-t²/4)`.
 
+The explicit nonemptiness hypotheses of Item 80.16 are not needed here: each
+antecedent forces nonemptiness by contradiction, since an empty set has
+measure `0`, contradicting `1/2 ≤ μ(∅).toReal`.
+
 If both antecedents hold, then `μ(A) = μ(Aᶜ) = 1/2` (a "balanced" set), since
 `μ(A) + μ(Aᶜ) = 1`.
 
-The genuine median-based two-sided concentration bound
-`P(|f - med f| ≥ t) ≤ 4 exp(-t²/4)` — obtained from these implications using the
-two DIFFERENT sets `A₋ = {f ≤ m}` and `A₊ = {f ≥ m}` — is reserved as future
-work. -/
+A genuine median-based two-sided concentration theorem
+`P(|f - med f| ≥ s) ≤ 4 exp(-s²/(4L²))` additionally requires a hypothesis
+relating deviations of `f` from its median to the convex distance from the
+lower/upper median sets (e.g. `f(x) ≥ m + s ⟹ d_{A₋}(x) ≥ s/L` for
+`A₋ = {f ≤ m}`, and analogously for `A₊ = {f ≥ m}`); it does NOT follow from
+the two set implications alone. Only in the case `L = 1` does this give
+`4 exp(-s²/4)`. This is reserved as future work. -/
 theorem talagrand_convexDistance_two_sided {n : ℕ} {Ω : Fin n → Type*}
     [∀ i, MeasurableSpace (Ω i)] [∀ i, Fintype (Ω i)] [∀ i, MeasurableSingletonClass (Ω i)]
     [∀ i, DecidableEq (Ω i)]
     {μ : (i : Fin n) → Measure (Ω i)} [∀ i, IsProbabilityMeasure (μ i)]
-    (A : Set ((i : Fin n) → Ω i)) (hA : A.Nonempty) (hAc : Aᶜ.Nonempty)
-    {t : ℝ} (ht : 0 ≤ t) :
+    (A : Set ((i : Fin n) → Ω i)) {t : ℝ} (ht : 0 ≤ t) :
     (1 / 2 ≤ (Measure.pi μ A).toReal →
       (Measure.pi μ {x | t ≤ convexDistance x A}).toReal ≤ 2 * Real.exp (-(t ^ 2) / 4))
     ∧
     (1 / 2 ≤ (Measure.pi μ Aᶜ).toReal →
       (Measure.pi μ {x | t ≤ convexDistance x Aᶜ}).toReal ≤ 2 * Real.exp (-(t ^ 2) / 4)) := by
-  exact ⟨fun hh => talagrand_convexDistance_tail_half (μ := μ) A hA hh ht,
-    fun hh => talagrand_convexDistance_tail_neg (μ := μ) A hAc hh ht⟩
+  exact ⟨fun hh =>
+    let hA' : A.Nonempty := by
+      by_contra hne
+      have hAeq : A = ∅ := Set.not_nonempty_iff_eq_empty.mp hne
+      have hμ : (Measure.pi μ A).toReal = 0 := by simp [hAeq]
+      nlinarith
+    talagrand_convexDistance_tail_half (μ := μ) A hA' hh ht,
+    fun hh =>
+    let hAc' : Aᶜ.Nonempty := by
+      by_contra hne
+      have hAeq : Aᶜ = ∅ := Set.not_nonempty_iff_eq_empty.mp hne
+      have hμ : (Measure.pi μ Aᶜ).toReal = 0 := by simp [hAeq]
+      nlinarith
+    talagrand_convexDistance_tail_neg (μ := μ) A hAc' hh ht⟩
 
 /-! # Classical Dual Form (Blueprint Items 90.1-90.3) -/
 
