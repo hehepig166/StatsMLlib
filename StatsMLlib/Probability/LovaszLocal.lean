@@ -321,4 +321,15 @@ theorem lll_prob_bset (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i))
           _ ≤ ENNReal.ofReal (x i) * μ (bset A (N ∪ M)) := h5
           _ = ENNReal.ofReal (x i) * μ (bset A S) := by rw [hSMN]
 
+omit [DecidableEq ι] in
+/-- The asymmetric Lovász Local Lemma: if each bad event `A i` has probability at most
+`x i * ∏ j ∈ G.neighborFinset i, (1 - x j)` for weights `x i ∈ [0, 1)`, then the probability
+that none occurs is at least `∏ i, (1 - x i)`. -/
+theorem lovaszLocalLemma (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i))
+    {G : SimpleGraph ι} [DecidableRel G.Adj] (hdg : IsDependencyGraph (μ := μ) G A)
+    {x : ι → ℝ} (hx₀ : ∀ i, 0 ≤ x i) (hx₁ : ∀ i, x i < 1)
+    (hLLL : ∀ i, μ (A i) ≤ ENNReal.ofReal (x i * ∏ j ∈ G.neighborFinset i, (1 - x j))) :
+    ENNReal.ofReal (∏ i, (1 - x i)) ≤ μ (⋂ i, (A i)ᶜ) := by
+  simpa using (lll_prob_bset A hA hdg hx₀ hx₁ hLLL Finset.univ).1
+
 end LovaszLocal
