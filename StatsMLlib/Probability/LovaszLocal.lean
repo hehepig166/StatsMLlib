@@ -332,4 +332,16 @@ theorem lovaszLocalLemma (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i))
     ENNReal.ofReal (∏ i, (1 - x i)) ≤ μ (⋂ i, (A i)ᶜ) := by
   simpa using (lll_prob_bset A hA hdg hx₀ hx₁ hLLL Finset.univ).1
 
+omit [DecidableEq ι] in
+/-- Existence form of the asymmetric LLL: with positive probability, none of the bad events
+occurs. -/
+theorem lovaszLocalLemma_pos (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i))
+    {G : SimpleGraph ι} [DecidableRel G.Adj] (hdg : IsDependencyGraph (μ := μ) G A)
+    {x : ι → ℝ} (hx₀ : ∀ i, 0 ≤ x i) (hx₁ : ∀ i, x i < 1)
+    (hLLL : ∀ i, μ (A i) ≤ ENNReal.ofReal (x i * ∏ j ∈ G.neighborFinset i, (1 - x j))) :
+    0 < μ (⋂ i, (A i)ᶜ) := by
+  have hprod : 0 < ∏ i, (1 - x i) := Finset.prod_pos (fun i hi => sub_pos.mpr (hx₁ i))
+  have hofReal : 0 < ENNReal.ofReal (∏ i, (1 - x i)) := ENNReal.ofReal_pos.mpr hprod
+  exact lt_of_lt_of_le hofReal (lovaszLocalLemma A hA hdg hx₀ hx₁ hLLL)
+
 end LovaszLocal
