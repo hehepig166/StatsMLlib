@@ -43,4 +43,10 @@ event that none of the bad events indexed by `S` occurs:
 `bset A S = ⋂ j ∈ S, (A j)ᶜ` (with the convention `bset A ∅ = Set.univ`). -/
 def bset (A : ι → Set Ω) (S : Finset ι) : Set Ω := ⋂ j ∈ S, (A j)ᶜ
 
+/-- `IsDependencyGraph G A` is the weak dependency-graph hypothesis of the Lovász local lemma:
+for every index `i` and every finite set `S` of non-neighbors of `i` with `i ∉ S`, the bad event
+`A i` is independent of the event `bset A S` that none of the bad events indexed by `S` occurs. -/
+def IsDependencyGraph (G : SimpleGraph ι) (A : ι → Set Ω) : Prop :=
+  ∀ i (S : Finset ι), i ∉ S → (∀ j ∈ S, ¬ G.Adj i j) → IndepSet (A i) (bset A S) μ
+
 end LovaszLocal
