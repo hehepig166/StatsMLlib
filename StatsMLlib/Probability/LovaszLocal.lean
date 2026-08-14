@@ -185,4 +185,140 @@ lemma prob_bset_inter_prod (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i))
         _ = μ (bset A (insert r N' ∪ M)) := by
                 rw [← Finset.insert_union]
 
+omit [DecidableEq ι] in
+/-- The (P1)+(P2) strong induction — the heart of the Lovász local lemma proof: under the full
+LLL hypotheses, for every finite `S : Finset ι`, simultaneously (P1)
+`ENNReal.ofReal (∏ j ∈ S, (1 - x j)) ≤ μ (bset A S)` and (P2)
+`i ∉ S → μ (A i ∩ bset A S) ≤ ENNReal.ofReal (x i) * μ (bset A S)`. -/
+theorem lll_prob_bset (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i))
+    {G : SimpleGraph ι} [DecidableRel G.Adj] (hdg : IsDependencyGraph (μ := μ) G A)
+    {x : ι → ℝ} (hx₀ : ∀ i, 0 ≤ x i) (hx₁ : ∀ i, x i < 1)
+    (hLLL : ∀ i, μ (A i) ≤ ENNReal.ofReal (x i * ∏ j ∈ G.neighborFinset i, (1 - x j)))
+    (S : Finset ι) :
+    ENNReal.ofReal (∏ j ∈ S, (1 - x j)) ≤ μ (bset A S) ∧
+    ∀ i, i ∉ S → μ (A i ∩ bset A S) ≤ ENNReal.ofReal (x i) * μ (bset A S) := by
+  classical
+  refine Finset.strongInductionOn S ?_
+  intro S ih
+  have hμi (i : ι) : μ (A i) ≤ ENNReal.ofReal (x i) := by
+    calc
+      μ (A i) ≤ ENNReal.ofReal (x i * ∏ j ∈ G.neighborFinset i, (1 - x j)) := hLLL i
+      _ = ENNReal.ofReal (x i) * ENNReal.ofReal (∏ j ∈ G.neighborFinset i, (1 - x j)) := by
+          rw [ENNReal.ofReal_mul (hx₀ i)]
+      _ ≤ ENNReal.ofReal (x i) := by
+          have hprod : ENNReal.ofReal (∏ j ∈ G.neighborFinset i, (1 - x j)) ≤ 1 := by
+            rw [ENNReal.ofReal_prod_of_nonneg (fun j _ => sub_nonneg.mpr (le_of_lt (hx₁ j)))]
+            refine Finset.prod_le_one' ?_
+            intro j hj
+            simpa using (ENNReal.ofReal_le_ofReal (by linarith [hx₀ j] : 1 - x j ≤ 1))
+          simpa using mul_le_mul_right hprod (ENNReal.ofReal (x i))
+  by_cases hS : S = ∅
+  · subst S
+    constructor
+    · simp
+    · intro i hi
+      simp
+      exact hμi i
+  · constructor
+    · have hSne : S.Nonempty := Finset.nonempty_iff_ne_empty.mpr hS
+      obtain ⟨r, hr⟩ := hSne
+      have hT : S.erase r ⊂ S := Finset.erase_ssubset hr
+      have ihP1 : ENNReal.ofReal (∏ j ∈ S.erase r, (1 - x j)) ≤ μ (bset A (S.erase r)) :=
+        (ih (S.erase r) hT).1
+      have ihP2r : μ (A r ∩ bset A (S.erase r)) ≤
+          ENNReal.ofReal (x r) * μ (bset A (S.erase r)) := by
+        exact (ih (S.erase r) hT).2 r (Finset.notMem_erase r S)
+      calc
+        ENNReal.ofReal (∏ j ∈ S, (1 - x j))
+            = ENNReal.ofReal ((1 - x r) * ∏ j ∈ S.erase r, (1 - x j)) := by
+                rw [← Finset.mul_prod_erase S (fun j => 1 - x j) hr]
+        _ = ENNReal.ofReal (1 - x r) * ENNReal.ofReal (∏ j ∈ S.erase r, (1 - x j)) := by
+                rw [ENNReal.ofReal_mul (sub_nonneg.mpr (le_of_lt (hx₁ r)))]
+        _ ≤ ENNReal.ofReal (1 - x r) * μ (bset A (S.erase r)) := by
+                exact mul_le_mul_right ihP1 (ENNReal.ofReal (1 - x r))
+        _ ≤ μ (bset A (insert r (S.erase r))) := by
+                exact measure_bset_insert_le A hA hx₀ ihP2r
+        _ = μ (bset A S) := by
+                rw [Finset.insert_erase hr]
+    · intro i hiS
+      let N := S.filter (fun j => G.Adj i j)
+      let M := S.filter (fun j => ¬ G.Adj i j)
+      by_cases hN : N = ∅
+      · have hnonadjS : ∀ j ∈ S, ¬ G.Adj i j := by
+          intro j hjS hAdj
+          have hjN : j ∈ N := Finset.mem_filter.mpr ⟨hjS, hAdj⟩
+          rw [hN] at hjN
+          exact Finset.notMem_empty j hjN
+        have hind : μ (A i ∩ bset A S) = μ (A i) * μ (bset A S) := by
+          exact (indepSet_iff_measure_inter_eq_mul (μ := μ) (hA i) (measurableSet_bset A hA S)).mp
+            (hdg i S hiS hnonadjS)
+        calc
+          μ (A i ∩ bset A S) = μ (A i) * μ (bset A S) := hind
+          _ ≤ ENNReal.ofReal (x i) * μ (bset A S) := mul_le_mul_left (hμi i) (μ (bset A S))
+      · have hNM : Disjoint N M := by
+          rw [Finset.disjoint_left]
+          intro j hjN hjM
+          exact (Finset.mem_filter.mp hjM).2 (Finset.mem_filter.mp hjN).2
+        have hSMN : N ∪ M = S := Finset.filter_union_filter_not_eq (fun j => G.Adj i j) S
+        have hP2' : ∀ (U : Finset ι), U ⊆ M ∪ N → ∀ k, k ∈ N → k ∉ U →
+            μ (A k ∩ bset A U) ≤ ENNReal.ofReal (x k) * μ (bset A U) := by
+          intro U hU k hkN hkU
+          have hkS : k ∈ S := (Finset.mem_filter.mp hkN).1
+          have hUS : U ⊆ S := by
+            rw [← hSMN]
+            simpa [Finset.union_comm] using hU
+          have hUne : U ≠ S := by
+            intro h
+            exact hkU (by simpa [h] using hkS)
+          have hUss : U ⊂ S := Finset.ssubset_iff_subset_ne.mpr ⟨hUS, hUne⟩
+          exact (ih U hUss).2 k hkU
+        have hMS : M ⊆ S := Finset.filter_subset (fun j => ¬ G.Adj i j) S
+        have hiM : i ∉ M := fun h => hiS (Finset.filter_subset (fun j => ¬ G.Adj i j) S h)
+        have hnonadjM : ∀ j ∈ M, ¬ G.Adj i j := by
+          intro j hjM
+          exact (Finset.mem_filter.mp hjM).2
+        have hindM : μ (A i ∩ bset A M) = μ (A i) * μ (bset A M) := by
+          exact (indepSet_iff_measure_inter_eq_mul (μ := μ) (hA i) (measurableSet_bset A hA M)).mp
+            (hdg i M hiM hnonadjM)
+        have hNΓ : N ⊆ G.neighborFinset i := by
+          intro j hjN
+          simpa using (Finset.mem_filter.mp hjN).2
+        have hLLLi : μ (A i) ≤
+            ENNReal.ofReal (x i) * ENNReal.ofReal (∏ j ∈ G.neighborFinset i, (1 - x j)) := by
+          calc
+            μ (A i) ≤ ENNReal.ofReal (x i * ∏ j ∈ G.neighborFinset i, (1 - x j)) := hLLL i
+            _ = ENNReal.ofReal (x i) *
+                ENNReal.ofReal (∏ j ∈ G.neighborFinset i, (1 - x j)) := by
+                rw [ENNReal.ofReal_mul (hx₀ i)]
+        have hLLL' : μ (A i) * μ (bset A M) ≤
+            ENNReal.ofReal (x i) * ENNReal.ofReal (∏ j ∈ G.neighborFinset i, (1 - x j)) *
+              μ (bset A M) := by
+          exact mul_le_mul_left hLLLi (μ (bset A M))
+        have hofN : ENNReal.ofReal (∏ j ∈ G.neighborFinset i, (1 - x j)) ≤
+            ENNReal.ofReal (∏ j ∈ N, (1 - x j)) := by
+          rw [ENNReal.ofReal_prod_of_nonneg (fun j _ => sub_nonneg.mpr (le_of_lt (hx₁ j)))]
+          rw [ENNReal.ofReal_prod_of_nonneg (fun j _ => sub_nonneg.mpr (le_of_lt (hx₁ j)))]
+          refine Finset.prod_le_prod_of_subset_of_le_one' hNΓ ?_
+          intro j hj hjn
+          simpa using (ENNReal.ofReal_le_ofReal (by linarith [hx₀ j] : 1 - x j ≤ 1))
+        have h4 : ENNReal.ofReal (x i) *
+            ENNReal.ofReal (∏ j ∈ G.neighborFinset i, (1 - x j)) * μ (bset A M) ≤
+            ENNReal.ofReal (x i) * ENNReal.ofReal (∏ j ∈ N, (1 - x j)) * μ (bset A M) := by
+          exact mul_le_mul_left (mul_le_mul_right hofN (ENNReal.ofReal (x i))) (μ (bset A M))
+        have h5 : ENNReal.ofReal (x i) * ENNReal.ofReal (∏ j ∈ N, (1 - x j)) * μ (bset A M) ≤
+            ENNReal.ofReal (x i) * μ (bset A (N ∪ M)) := by
+          rw [mul_assoc]
+          exact mul_le_mul_right (prob_bset_inter_prod A hA hx₀ hx₁ hNM hP2')
+            (ENNReal.ofReal (x i))
+        calc
+          μ (A i ∩ bset A S) ≤ μ (A i ∩ bset A M) := by
+            exact measure_mono (by simpa [Set.inter_comm] using
+              (Set.inter_subset_inter_left (A i) (bset_subset_bset_of_subset A hMS)))
+          _ = μ (A i) * μ (bset A M) := hindM
+          _ ≤ ENNReal.ofReal (x i) * ENNReal.ofReal (∏ j ∈ G.neighborFinset i, (1 - x j)) *
+              μ (bset A M) := hLLL'
+          _ ≤ ENNReal.ofReal (x i) * ENNReal.ofReal (∏ j ∈ N, (1 - x j)) * μ (bset A M) := h4
+          _ ≤ ENNReal.ofReal (x i) * μ (bset A (N ∪ M)) := h5
+          _ = ENNReal.ofReal (x i) * μ (bset A S) := by rw [hSMN]
+
 end LovaszLocal
