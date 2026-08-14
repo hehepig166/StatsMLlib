@@ -102,4 +102,13 @@ lemma bset_univ_eq_iInter (A : ι → Set Ω) : bset A Finset.univ = ⋂ i, (A i
 
 attribute [simp] bset_univ_eq_iInter
 
+omit [Fintype ι] [DecidableEq ι] in
+/-- If every bad event is measurable, so is every `bset`. -/
+lemma measurableSet_bset (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i)) (S : Finset ι) :
+    MeasurableSet (bset A S) := by
+  simp only [bset]
+  exact Finset.measurableSet_biInter S (fun i _ => (hA i).compl)
+
+attribute [measurability] measurableSet_bset
+
 end LovaszLocal
