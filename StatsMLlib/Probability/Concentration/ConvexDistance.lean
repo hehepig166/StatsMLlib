@@ -2126,7 +2126,7 @@ theorem talagrand_convexDistance_two_sided {n : ℕ} {Ω : Fin n → Type*}
       nlinarith
     talagrand_convexDistance_tail_neg (μ := μ) A hAc' hh ht⟩
 
-/-! # Classical Dual Form (Blueprint Items 90.1-90.3) -/
+/-! # Classical Dual Form (Blueprint Items 90.2, 90.3, 90.5) -/
 
 section ClassicalDualForm
 
@@ -2138,16 +2138,6 @@ private lemma dot_eq_inner {n : ℕ} (w x : EuclideanSpace ℝ (Fin n)) :
   rw [EuclideanSpace.inner_eq_star_dotProduct]
   simp
 
-/-- A pointwise `iInf` over an inhabited proposition is the constant value. -/
-private lemma iInf_prop_const_of_mem {a : ℝ} {p : Prop} (hp : p) : (⨅ _ : p, a) = a := by
-  letI : Nonempty p := ⟨hp⟩
-  simp
-
-/-- A pointwise `iInf` over a false proposition is `0`. -/
-private lemma iInf_prop_const_of_not {a : ℝ} {p : Prop} (hp : ¬p) : (⨅ _ : p, a) = 0 := by
-  haveI : IsEmpty p := ⟨hp⟩
-  rw [iInf_of_isEmpty (fun _ : p => a), Real.sInf_empty]
-
 /-- Linearity of the inner product `⟪·, w⟫` through a finite convex combination. -/
 private lemma inner_sum_smul {n : ℕ} {ι : Type*} [Fintype ι] (w : EuclideanSpace ℝ (Fin n))
     (a : ι → ℝ) (z : ι → EuclideanSpace ℝ (Fin n)) :
@@ -2158,109 +2148,6 @@ private lemma inner_sum_smul {n : ℕ} {ι : Type*} [Fintype ι] (w : EuclideanS
     _ = ∑ i, a i * ⟪z i, w⟫_ℝ := by
       simp_rw [inner_smul_left]
       simp
-
-/-- Blueprint Item 90.1: taking the convex hull does not change the infimum of the
-linear functional `w ⬝ᵥ ·`:
-
-  `(⨅ z ∈ convexHull ℝ M, w ⬝ᵥ z) = ⨅ v ∈ M, w ⬝ᵥ v`
-
-for any `w : EuclideanSpace ℝ (Fin n)` and `M : Set (EuclideanSpace ℝ (Fin n))`.
-Pure convex algebra — no topological assumptions and no `M.Nonempty` hypothesis.
-
-**Important**: on ℝ, `⨅ v ∈ M, f v` is the *conditional* `sInf`
-(`Real.sInf_empty : sInf (∅ : Set ℝ) = 0`), not `⊤`. A naive complete-lattice
-argument therefore fails, and the proof splits on `BddBelow` of the range of
-`v ↦ ⨅ _ : v ∈ M, w ⬝ᵥ v`: in the bounded branch a standard convex-combination
-argument applies (`mem_convexHull_iff_exists_fintype` + bilinearity of the inner
-product); in the unbounded branch both sides are `0` via `csInf_of_not_bddBelow`
-(the hull range contains the `M` range). -/
-theorem iInf_inner_convexHull {n : ℕ} (w : EuclideanSpace ℝ (Fin n))
-    (M : Set (EuclideanSpace ℝ (Fin n))) :
-    (⨅ z ∈ convexHull ℝ M, w ⬝ᵥ z) = ⨅ v ∈ M, w ⬝ᵥ v := by
-  change sInf (Set.range (fun z : EuclideanSpace ℝ (Fin n) => ⨅ _ : z ∈ convexHull ℝ M, w ⬝ᵥ z))
-      = sInf (Set.range (fun v : EuclideanSpace ℝ (Fin n) => ⨅ _ : v ∈ M, w ⬝ᵥ v))
-  have hsubset : Set.range (fun v : EuclideanSpace ℝ (Fin n) => ⨅ _ : v ∈ M, w ⬝ᵥ v) ⊆
-      Set.range (fun z : EuclideanSpace ℝ (Fin n) => ⨅ _ : z ∈ convexHull ℝ M, w ⬝ᵥ z) := by
-    intro b hb
-    rcases hb with ⟨v, rfl⟩
-    by_cases hv : v ∈ M
-    · refine ⟨v, ?_⟩
-      dsimp
-      rw [iInf_prop_const_of_mem hv, iInf_prop_const_of_mem (subset_convexHull ℝ M hv)]
-    · refine ⟨0, ?_⟩
-      dsimp
-      rw [iInf_prop_const_of_not hv]
-      by_cases h0 : (0 : EuclideanSpace ℝ (Fin n)) ∈ convexHull ℝ M
-      · rw [iInf_prop_const_of_mem h0]
-        simp
-      · rw [iInf_prop_const_of_not h0]
-  by_cases hB : BddBelow (Set.range (fun v : EuclideanSpace ℝ (Fin n) => ⨅ _ : v ∈ M, w ⬝ᵥ v))
-  · -- bounded below: standard convex-combination argument
-    have hcalc : ∀ z, z ∈ convexHull ℝ M →
-        (⨅ v ∈ M, w ⬝ᵥ v) ≤ w ⬝ᵥ z := by
-      intro z hz
-      rcases (mem_convexHull_iff_exists_fintype (R := ℝ) (E := EuclideanSpace ℝ (Fin n))
-          (s := M) (x := z)).mp hz with ⟨ι, _hι, a, z', ha₀, ha₁, hz', hz_eq⟩
-      have hterm (i : ι) : (⨅ v ∈ M, w ⬝ᵥ v) ≤ w ⬝ᵥ z' i := by
-        calc
-          (⨅ v ∈ M, w ⬝ᵥ v) ≤ ⨅ _ : z' i ∈ M, w ⬝ᵥ z' i := ciInf_le hB (z' i)
-          _ = w ⬝ᵥ z' i := iInf_prop_const_of_mem (hz' i)
-      calc
-        (⨅ v ∈ M, w ⬝ᵥ v) = (∑ i, a i) * (⨅ v ∈ M, w ⬝ᵥ v) := by rw [ha₁, one_mul]
-        _ = ∑ i, a i * (⨅ v ∈ M, w ⬝ᵥ v) := by rw [Finset.sum_mul]
-        _ ≤ ∑ i, a i * (w ⬝ᵥ z' i) := by
-          refine Finset.sum_le_sum ?_
-          intro i hi
-          exact mul_le_mul_of_nonneg_left (hterm i) (ha₀ i)
-        _ = ⟪∑ i, a i • z' i, w⟫_ℝ := by
-          calc
-            ∑ i, a i * (w ⬝ᵥ z' i) = ∑ i, a i * ⟪z' i, w⟫_ℝ := by
-              simp_rw [dot_eq_inner w]
-            _ = ⟪∑ i, a i • z' i, w⟫_ℝ := by rw [← inner_sum_smul w a z']
-        _ = w ⬝ᵥ z := by
-          rw [hz_eq]
-          exact (dot_eq_inner w z).symm
-    have hc_le_zero : (⨅ v ∈ M, w ⬝ᵥ v) ≤ 0 := by
-      have h0mem : 0 ∈ Set.range (fun v : EuclideanSpace ℝ (Fin n) => ⨅ _ : v ∈ M, w ⬝ᵥ v) := by
-        refine ⟨0, ?_⟩
-        dsimp
-        by_cases h0M : (0 : EuclideanSpace ℝ (Fin n)) ∈ M
-        · rw [iInf_prop_const_of_mem h0M]
-          simp
-        · rw [iInf_prop_const_of_not h0M]
-      change sInf (Set.range (fun v : EuclideanSpace ℝ (Fin n) => ⨅ _ : v ∈ M, w ⬝ᵥ v)) ≤ 0
-      exact csInf_le hB h0mem
-    have hge : sInf (Set.range (fun v : EuclideanSpace ℝ (Fin n) => ⨅ _ : v ∈ M, w ⬝ᵥ v))
-        ≤ sInf (Set.range (fun z : EuclideanSpace ℝ (Fin n) => ⨅ _ : z ∈ convexHull ℝ M, w ⬝ᵥ z)) := by
-      refine le_ciInf ?_
-      intro z
-      by_cases hz : z ∈ convexHull ℝ M
-      · calc
-          (⨅ v ∈ M, w ⬝ᵥ v) ≤ w ⬝ᵥ z := hcalc z hz
-          _ = ⨅ _ : z ∈ convexHull ℝ M, w ⬝ᵥ z := (iInf_prop_const_of_mem hz).symm
-      · calc
-          (⨅ v ∈ M, w ⬝ᵥ v) ≤ 0 := hc_le_zero
-          _ = ⨅ _ : z ∈ convexHull ℝ M, w ⬝ᵥ z := (iInf_prop_const_of_not hz).symm
-    have hle : sInf (Set.range (fun z : EuclideanSpace ℝ (Fin n) => ⨅ _ : z ∈ convexHull ℝ M, w ⬝ᵥ z))
-        ≤ sInf (Set.range (fun v : EuclideanSpace ℝ (Fin n) => ⨅ _ : v ∈ M, w ⬝ᵥ v)) := by
-      have htg : BddBelow (Set.range (fun z : EuclideanSpace ℝ (Fin n) => ⨅ _ : z ∈ convexHull ℝ M, w ⬝ᵥ z)) := by
-        refine ⟨⨅ v ∈ M, w ⬝ᵥ v, ?_⟩
-        intro b hb
-        rcases hb with ⟨z, rfl⟩
-        dsimp
-        by_cases hz : z ∈ convexHull ℝ M
-        · rw [iInf_prop_const_of_mem hz]
-          exact hcalc z hz
-        · rw [iInf_prop_const_of_not hz]
-          exact hc_le_zero
-      have hnon : (Set.range (fun v : EuclideanSpace ℝ (Fin n) => ⨅ _ : v ∈ M, w ⬝ᵥ v)).Nonempty :=
-        Set.range_nonempty (fun v : EuclideanSpace ℝ (Fin n) => ⨅ _ : v ∈ M, w ⬝ᵥ v)
-      exact csInf_le_csInf htg hnon hsubset
-    exact le_antisymm hle hge
-  · -- not bounded below: both sides are 0
-    have hg_not : ¬BddBelow (Set.range (fun z : EuclideanSpace ℝ (Fin n) => ⨅ _ : z ∈ convexHull ℝ M, w ⬝ᵥ z)) :=
-      fun hg => hB (BddBelow.mono hsubset hg)
-    rw [csInf_of_not_bddBelow hg_not, csInf_of_not_bddBelow hB]
 
 /-- Blueprint 90.2(a): the convex hull of the finite set of mismatch vectors is compact. -/
 theorem convexMismatchSet_isCompact {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
@@ -2387,8 +2274,10 @@ private lemma dot_nonneg {n : ℕ} {w v : EuclideanSpace ℝ (Fin n)} (hw : ∀ 
     _ = w ⬝ᵥ v := by
       rfl
 
-/-- Blueprint 90.3 helper: mirror of 90.1's bounded branch, with a subtype-iInf LHS
-instead of the degenerate set-membership form.
+/-- Blueprint 90.3 / 90.5 helper: the core convex-combination bound, with a
+subtype-iInf LHS instead of the degenerate set-membership form (no `sInf ∅ = 0`
+fallback). It is the per-hull-point step used by the (≥) direction of the refactored
+`iInf_inner_convexHull` (Item 90.5) and by `convexDistance_eq_dual` (Item 90.3).
 
 If `w` is coordinatewise nonnegative and `M` lies in the nonnegative orthant, then for
 any `z` in the convex hull of `M` the infimum of `w ⬝ᵥ ·` over `M` is at most `w ⬝ᵥ z`.
@@ -2424,6 +2313,49 @@ theorem iInf_subtype_dot_le_of_mem_convexHull {n : ℕ} (w : EuclideanSpace ℝ 
       rw [hz_eq]
       exact (dot_eq_inner w z).symm
 
+/-- **Blueprint Items 90.1 / 90.5** (GPT-v2 refactor): taking the convex hull does
+not change the infimum of the linear functional `w ⬝ᵥ ·`, in the *subtype* form:
+
+  `(⨅ z : convexHull ℝ M, w ⬝ᵥ z.1) = ⨅ v : M, w ⬝ᵥ v.1`
+
+for `w : EuclideanSpace ℝ (Fin n)` coordinatewise nonnegative and nonempty
+`M ⊆ {v | ∀ i, 0 ≤ v i}`. This replaces the degenerate set-membership form
+`(⨅ z ∈ convexHull ℝ M, w ⬝ᵥ z) = ⨅ v ∈ M, w ⬝ᵥ v` of the original Item 90.1: on ℝ
+the latter elaborates to pointwise `iInf`s over the membership propositions, where
+the inner `iInf` over a false proposition collapses to `sInf ∅ = 0`
+(`Real.sInf_empty`), forcing the old proof to split on `BddBelow` and special-case
+the fallback value `0`. The subtype form needs no such fallback.
+
+The nonnegativity hypotheses (`hMnn`, `hw`) supply the `BddBelow`-by-`0` bound for
+free (via `dot_nonneg`) — the general form without them would need an explicit
+`BddBelow` hypothesis, as in the bounded branch of the old proof. `hM` provides the
+`Nonempty` instances for both subtype `iInf`s. The (≥) direction is exactly
+`iInf_subtype_dot_le_of_mem_convexHull` applied per hull point; the (≤) direction
+embeds each `v ∈ M` into the hull subtype. -/
+theorem iInf_inner_convexHull {n : ℕ} (w : EuclideanSpace ℝ (Fin n))
+    (M : Set (EuclideanSpace ℝ (Fin n)))
+    (hMnn : M ⊆ {v | ∀ i, 0 ≤ v i}) (hw : ∀ i, 0 ≤ w i) (hM : M.Nonempty) :
+    (⨅ z : convexHull ℝ M, w ⬝ᵥ z.1) = (⨅ v : M, w ⬝ᵥ v.1) := by
+  haveI : Nonempty M := ⟨⟨hM.choose, hM.choose_spec⟩⟩
+  haveI : Nonempty (convexHull ℝ M) :=
+    ⟨⟨hM.choose, subset_convexHull ℝ M hM.choose_spec⟩⟩
+  -- (≥) pointwise: the M-iInf lower-bounds every hull value (90.3 helper)
+  have hp : ∀ z : convexHull ℝ M, (⨅ v : M, w ⬝ᵥ v.1) ≤ w ⬝ᵥ z.1 :=
+    fun z => iInf_subtype_dot_le_of_mem_convexHull w M hMnn hw z.2
+  -- hull-range BddBelow derived from hp (bound = the M-iInf)
+  have hB_hull : BddBelow (Set.range (fun z : convexHull ℝ M => w ⬝ᵥ z.1)) := by
+    refine ⟨⨅ v : M, w ⬝ᵥ v.1, ?_⟩
+    intro b hb
+    rcases hb with ⟨z, rfl⟩
+    exact hp z
+  refine le_antisymm ?_ ?_
+  · -- (≤): each v ∈ M embeds into the hull subtype
+    refine le_ciInf ?_
+    intro v
+    exact ciInf_le hB_hull ⟨v.1, subset_convexHull ℝ M v.2⟩
+  · -- (≥): le_ciInf over the hull subtype with the pointwise bound
+    refine le_ciInf hp
+
 /-- **Blueprint Item 90.3**: the classical dual form of Talagrand's convex distance
 (Pollard 2006):
 
@@ -2437,11 +2369,13 @@ theorem iInf_subtype_dot_le_of_mem_convexHull {n : ℕ} (w : EuclideanSpace ℝ 
 needed for the (≥) direction via 90.2);
 (iii) the iInf must be the *subtype* form `⨅ y : A, …`, NOT the set-membership form
 `⨅ y ∈ A, …`. On ℝ the latter elaborates to `⨅ y, ⨅ _ : y ∈ A, …`, and for `y ∉ A` the
-inner iInf is `sInf ∅ = 0` (`Real.sInf_empty`; cf. `iInf_prop_const_of_not` in the 90.1
-proof), so with `w ⬝ᵥ v(x,y) ≥ 0` the whole expression collapses to `0` for any proper
-nonempty `A` (counterexample: `n = 1`, `A = {0} ⊊ Ω`, `x ≠ 0` gives
-`convexDistance x A = 1` but RHS = `sSup {0} = 0`). The subtype iInf is the true
-infimum over `A` and matches `Metric.infDist_eq_iInf`'s subtype form directly.
+inner iInf is `sInf ∅ = 0` (`Real.sInf_empty`), so with `w ⬝ᵥ v(x,y) ≥ 0` the whole
+expression collapses to `0` for any proper nonempty `A` (counterexample: `n = 1`,
+`A = {0} ⊊ Ω`, `x ≠ 0` gives `convexDistance x A = 1` but RHS = `sSup {0} = 0`). This
+is exactly the pitfall motivating the subtype-form refactor of `iInf_inner_convexHull`
+(Blueprint Item 90.5), which replaced the degenerate set-membership form and its
+`sInf ∅ = 0` fallback. The subtype iInf is the true infimum over `A` and matches
+`Metric.infDist_eq_iInf`'s subtype form directly.
 
 Proof outline: let `K = convexMismatchSet x A` (so `d = convexDistance x A = infDist 0 K`
 by rfl).
