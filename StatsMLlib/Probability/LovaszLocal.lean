@@ -451,4 +451,16 @@ theorem IsDependencyGraph.strong {G : SimpleGraph ι} {A : ι → Set Ω}
   rw [hgen1, hgen2] at hind
   exact hind
 
+omit [DecidableEq ι] in
+/-- Existence-witness form of the asymmetric LLL: some outcome avoids every bad event. -/
+theorem lovaszLocalLemma_exists (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i))
+    {G : SimpleGraph ι} [DecidableRel G.Adj] (hdg : IsDependencyGraph (μ := μ) G A)
+    {x : ι → ℝ} (hx₀ : ∀ i, 0 ≤ x i) (hx₁ : ∀ i, x i < 1)
+    (hLLL : ∀ i, μ (A i) ≤ ENNReal.ofReal (x i * ∏ j ∈ G.neighborFinset i, (1 - x j))) :
+    ∃ ω, ∀ i, ω ∉ A i := by
+  obtain ⟨ω, hω⟩ := nonempty_of_measure_ne_zero
+    (ne_of_gt (lovaszLocalLemma_pos A hA hdg hx₀ hx₁ hLLL))
+  refine ⟨ω, ?_⟩
+  simpa using hω
+
 end LovaszLocal
