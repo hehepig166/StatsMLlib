@@ -1918,7 +1918,7 @@ theorem talagrand_convexDistance {n : ℕ} {Ω : Fin n → Type*}
       _ ≤ 1 := h_total_bound
 
 /-!
-# Talagrand Convex Distance: Tail Corollaries (Blueprint Items 80.1, 80.5, 80.10, 80.15)
+# Talagrand Convex Distance: Tail Corollaries (Blueprint Items 80.1, 80.5, 80.10, 80.15, 80.16)
 
 ## Main theorem
 
@@ -1933,8 +1933,10 @@ theorem talagrand_convexDistance {n : ℕ} {Ω : Fin n → Type*}
 * `talagrand_convexDistance_tail_half` (Item 80.5) — when `μ(A) ≥ 1/2`
   `μ({x : d_A(x) ≥ t}) ≤ 2 exp(-t²/4)`.
 * `talagrand_convexDistance_tail_neg` (Item 80.10) — complement form: apply 80.5 to `Aᶜ`.
-* `talagrand_convexDistance_two_sided` (Item 80.15) — conjunction of 80.5 (on `A`)
-  and 80.10 (on `Aᶜ`).
+* `talagrand_convexDistance_two_sided` (Item 80.16; restructured from 80.15) — pair
+  of independent implications: `μ(A) ≥ 1/2` yields the `d_A` tail bound and
+  `μ(Aᶜ) ≥ 1/2` yields the `d_{Aᶜ}` tail bound; both antecedents together force
+  `μ(A) = μ(Aᶜ) = 1/2`.
 -/
 
 /-- **Talagrand tail bound** (Blueprint Item 80.1).
@@ -2049,22 +2051,30 @@ theorem talagrand_convexDistance_tail_neg {n : ℕ} {Ω : Fin n → Type*}
     (Measure.pi μ {x | t ≤ convexDistance x Aᶜ}).toReal ≤ 2 * Real.exp (-(t ^ 2) / 4) := by
   exact talagrand_convexDistance_tail_half (μ := μ) Aᶜ hAc h_half ht
 
-/-- **Talagrand two-sided tail bound** (Blueprint Item 80.15).
+/-- **Talagrand two-sided tail bound** (Blueprint Item 80.16; restructured from 80.15).
 
-When both `μ(A) ≥ 1/2` and `μ(Aᶜ) ≥ 1/2`:
+Each side is an independent implication:
 
-  `μ({x | d_A(x) ≥ t}) ≤ 2 exp(-t²/4)` and `μ({x | d_{Aᶜ}(x) ≥ t}) ≤ 2 exp(-t²/4)`.
+  `1/2 ≤ μ(A)` implies `μ({x | d_A(x) ≥ t}) ≤ 2 exp(-t²/4)`, and
+  `1/2 ≤ μ(Aᶜ)` implies `μ({x | d_{Aᶜ}(x) ≥ t}) ≤ 2 exp(-t²/4)`.
 
-This is the conjunction of the half-measure tail bound (Item 80.5) applied to `A`
-and the complement form (Item 80.10) applied to `Aᶜ`. -/
+If both antecedents hold, then `μ(A) = μ(Aᶜ) = 1/2` (a "balanced" set), since
+`μ(A) + μ(Aᶜ) = 1`.
+
+The genuine median-based two-sided concentration bound
+`P(|f - med f| ≥ t) ≤ 4 exp(-t²/4)` — obtained from these implications using the
+two DIFFERENT sets `A₋ = {f ≤ m}` and `A₊ = {f ≥ m}` — is reserved as future
+work. -/
 theorem talagrand_convexDistance_two_sided {n : ℕ} {Ω : Fin n → Type*}
     [∀ i, MeasurableSpace (Ω i)] [∀ i, Fintype (Ω i)] [∀ i, MeasurableSingletonClass (Ω i)]
     [∀ i, DecidableEq (Ω i)]
     {μ : (i : Fin n) → Measure (Ω i)} [∀ i, IsProbabilityMeasure (μ i)]
     (A : Set ((i : Fin n) → Ω i)) (hA : A.Nonempty) (hAc : Aᶜ.Nonempty)
-    (h_halfA : 1 / 2 ≤ (Measure.pi μ A).toReal) (h_halfAc : 1 / 2 ≤ (Measure.pi μ Aᶜ).toReal)
     {t : ℝ} (ht : 0 ≤ t) :
-    (Measure.pi μ {x | t ≤ convexDistance x A}).toReal ≤ 2 * Real.exp (-(t ^ 2) / 4) ∧
-      (Measure.pi μ {x | t ≤ convexDistance x Aᶜ}).toReal ≤ 2 * Real.exp (-(t ^ 2) / 4) := by
-  exact ⟨talagrand_convexDistance_tail_half (μ := μ) A hA h_halfA ht,
-    talagrand_convexDistance_tail_neg (μ := μ) A hAc h_halfAc ht⟩
+    (1 / 2 ≤ (Measure.pi μ A).toReal →
+      (Measure.pi μ {x | t ≤ convexDistance x A}).toReal ≤ 2 * Real.exp (-(t ^ 2) / 4))
+    ∧
+    (1 / 2 ≤ (Measure.pi μ Aᶜ).toReal →
+      (Measure.pi μ {x | t ≤ convexDistance x Aᶜ}).toReal ≤ 2 * Real.exp (-(t ^ 2) / 4)) := by
+  exact ⟨fun hh => talagrand_convexDistance_tail_half (μ := μ) A hA hh ht,
+    fun hh => talagrand_convexDistance_tail_neg (μ := μ) A hAc hh ht⟩
