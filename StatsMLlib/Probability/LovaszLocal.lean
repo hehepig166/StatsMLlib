@@ -130,4 +130,16 @@ lemma measure_bset_insert (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i))
   rw [Set.inter_comm, Set.sdiff_eq, Set.inter_comm]
   ac_rfl
 
+omit [Fintype ι] in
+/-- One-step peeling bound: if the "bad part" of the peel is controlled at `(r, S)` via `hP2`,
+the measure of `bset A (insert r S)` is at least `ofReal (1 - x r) * μ (bset A S)`. -/
+lemma measure_bset_insert_le (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i))
+    {x : ι → ℝ} (hx₀ : ∀ i, 0 ≤ x i) {S : Finset ι} {r : ι}
+    (hP2 : μ (A r ∩ bset A S) ≤ ENNReal.ofReal (x r) * μ (bset A S)) :
+    ENNReal.ofReal (1 - x r) * μ (bset A S) ≤ μ (bset A (insert r S)) := by
+  rw [ofReal_one_sub (hx₀ r)]
+  rw [ENNReal.sub_mul (fun _ _ => measure_ne_top μ (bset A S))]
+  rw [one_mul, measure_bset_insert A hA]
+  exact tsub_le_tsub_left hP2 (μ (bset A S))
+
 end LovaszLocal
