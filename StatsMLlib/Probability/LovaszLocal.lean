@@ -65,4 +65,32 @@ lemma bset_insert (A : ι → Set Ω) (r : ι) (S : Finset ι) :
 
 attribute [simp] bset_insert
 
+omit [MeasurableSpace Ω] [Fintype ι] [DecidableEq ι] in
+/-- `bset` is antitone in the index set: enlarging the index set shrinks the event that none of
+the bad events indexed by `S` occurs. -/
+lemma bset_subset_bset_of_subset (A : ι → Set Ω) {S T : Finset ι} (h : S ⊆ T) :
+    bset A T ⊆ bset A S := by
+  intro ω hω
+  simp only [bset, Set.mem_iInter] at hω ⊢
+  intro j hj
+  exact hω j (h hj)
+
+omit [MeasurableSpace Ω] [Fintype ι] in
+/-- Avoiding all bad events indexed by a union is the same as avoiding those indexed by each
+part: `bset A (S ∪ T) = bset A S ∩ bset A T`. -/
+lemma bset_union (A : ι → Set Ω) {S T : Finset ι} :
+    bset A (S ∪ T) = bset A S ∩ bset A T := by
+  ext ω
+  simp only [bset, Set.mem_iInter, Set.mem_inter_iff]
+  constructor <;> intro hω
+  · constructor <;> intro j hj
+    · exact hω j (Finset.mem_union.mpr (Or.inl hj))
+    · exact hω j (Finset.mem_union.mpr (Or.inr hj))
+  · intro j hj
+    rcases Finset.mem_union.mp hj with hjS | hjT
+    · exact hω.1 j hjS
+    · exact hω.2 j hjT
+
+attribute [simp] bset_union
+
 end LovaszLocal
