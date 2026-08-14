@@ -111,4 +111,9 @@ lemma measurableSet_bset (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i)) (
 
 attribute [measurability] measurableSet_bset
 
+/-- The ENNReal glue: `ofReal (1 - x) = 1 - ofReal x` for `0 ≤ x`. -/
+lemma ofReal_one_sub {x : ℝ} (hx : 0 ≤ x) :
+    ENNReal.ofReal (1 - x) = 1 - ENNReal.ofReal x := by
+  simpa using (ENNReal.ofReal_sub 1 hx)
+
 end LovaszLocal
