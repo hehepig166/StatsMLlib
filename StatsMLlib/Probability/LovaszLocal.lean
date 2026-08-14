@@ -17,12 +17,22 @@ probability.
 
 ## Main definitions
 
-* `bset`: the event that none of the bad events indexed by a finset occurs. More definitions
-  (`IsDependencyGraph` and the weights) are coming in later items.
+* `bset`: the event that none of the bad events indexed by a finset occurs.
+* `IsDependencyGraph`: `G` is a dependency graph for the family of bad events `A` — each `A i` is
+  independent of `bset A S` for every index set `S` of non-neighbors of `i` (not containing `i`).
 
 ## Main results
 
-Coming in later items.
+* `measure_bset_insert`: peeling identity — inserting an index peels off its bad event.
+* `measure_bset_insert_le`: one-step peeling bound.
+* `prob_bset_inter_prod`: chain-rule-free product lower bound for `bset` over disjoint index sets.
+* `lll_prob_bset`: the (P1)+(P2) strong induction — the heart of the proof.
+* `lovaszLocalLemma`: the asymmetric Lovász local lemma (ENNReal form):
+  if `μ (A i) ≤ ENNReal.ofReal (x i * ∏ j ∈ G.neighborFinset i, (1 - x j))` for all `i`, then
+  `ENNReal.ofReal (∏ i, (1 - x i)) ≤ μ (⋂ i, (A i)ᶜ)`.
+* `lovaszLocalLemma_pos`: the existence form — with positive probability, none of the bad events
+  occurs.
+* `lovaszLocalLemma_probReal`: the ℝ-valued corollary via `μ.real`.
 
 ## References
 

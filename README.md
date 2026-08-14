@@ -12,7 +12,7 @@ StatsMLlib is a reusable Lean 4 library for probability, high-dimensional statis
 processes, and statistical learning theory. It is built on Mathlib and organized as a subject-first,
 acyclic hierarchy rather than around individual projects or proof techniques.
 
-The public source contains 89 modules and no `sorry`, `axiom`, `admit`, or `native_decide`.
+The public source contains 90 modules and no `sorry`, `axiom`, `admit`, or `native_decide`.
 
 ## Scope
 
