@@ -93,4 +93,13 @@ lemma bset_union (A : ι → Set Ω) {S T : Finset ι} :
 
 attribute [simp] bset_union
 
+omit [MeasurableSpace Ω] [DecidableEq ι] in
+/-- the bridge between the Finset-indexed and unbounded forms — `bset` over all
+indices is the intersection of all complements. -/
+lemma bset_univ_eq_iInter (A : ι → Set Ω) : bset A Finset.univ = ⋂ i, (A i)ᶜ := by
+  ext ω
+  simp [bset]
+
+attribute [simp] bset_univ_eq_iInter
+
 end LovaszLocal
