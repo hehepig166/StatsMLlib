@@ -142,4 +142,47 @@ lemma measure_bset_insert_le (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i
   rw [one_mul, measure_bset_insert A hA]
   exact tsub_le_tsub_left hP2 (μ (bset A S))
 
+omit [Fintype ι] in
+/-- Product-chain bound — the order-free replacement for the classical chain rule: for disjoint
+`N, M`, the product bound at `M` lifts to `N ∪ M`. `hP2` is the P2-invariant at every subset
+`U ⊆ M ∪ N` (the shape the strong-induction IH of item 60.1 provides). -/
+lemma prob_bset_inter_prod (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i))
+    {x : ι → ℝ} (hx₀ : ∀ i, 0 ≤ x i) (hx₁ : ∀ i, x i < 1)
+    {N M : Finset ι} (hNM : Disjoint N M)
+    (hP2 : ∀ (U : Finset ι), U ⊆ M ∪ N → ∀ i, i ∈ N → i ∉ U →
+      μ (A i ∩ bset A U) ≤ ENNReal.ofReal (x i) * μ (bset A U)) :
+    ENNReal.ofReal (∏ j ∈ N, (1 - x j)) * μ (bset A M) ≤ μ (bset A (N ∪ M)) := by
+  induction N using Finset.induction with
+  | empty =>
+      simp
+  | insert r N' hr ih =>
+      have hpeel : ENNReal.ofReal (1 - x r) * μ (bset A (N' ∪ M)) ≤
+          μ (bset A (insert r (N' ∪ M))) := by
+        refine measure_bset_insert_le A hA hx₀ ?_
+        have hUsub : N' ∪ M ⊆ M ∪ insert r N' := by
+          rw [Finset.union_comm]
+          exact Finset.union_subset_union_right (Finset.subset_insert r N')
+        have hrM : r ∉ M := (Finset.disjoint_left.mp hNM) (Finset.mem_insert_self r N')
+        have hrU : r ∉ N' ∪ M := by
+          simp [hr, hrM]
+        exact hP2 (N' ∪ M) hUsub r (Finset.mem_insert_self r N') hrU
+      have hih : ENNReal.ofReal (∏ j ∈ N', (1 - x j)) * μ (bset A M) ≤ μ (bset A (N' ∪ M)) := by
+        refine ih (Disjoint.mono_left (Finset.subset_insert r N') hNM) ?_
+        intro U hU i hi hiu
+        exact hP2 U (hU.trans (Finset.union_subset_union_right (Finset.subset_insert r N'))) i
+          (Finset.mem_insert.mpr (Or.inr hi)) hiu
+      calc
+        ENNReal.ofReal (∏ j ∈ insert r N', (1 - x j)) * μ (bset A M)
+            = ENNReal.ofReal ((1 - x r) * ∏ j ∈ N', (1 - x j)) * μ (bset A M) := by
+                rw [Finset.prod_insert hr]
+        _ = (ENNReal.ofReal (1 - x r) * ENNReal.ofReal (∏ j ∈ N', (1 - x j))) * μ (bset A M) := by
+                rw [ENNReal.ofReal_mul (sub_nonneg.mpr (le_of_lt (hx₁ r)))]
+        _ = ENNReal.ofReal (1 - x r) * (ENNReal.ofReal (∏ j ∈ N', (1 - x j)) * μ (bset A M)) := by
+                rw [mul_assoc]
+        _ ≤ ENNReal.ofReal (1 - x r) * μ (bset A (N' ∪ M)) := by
+                exact mul_le_mul_right hih (ENNReal.ofReal (1 - x r))
+        _ ≤ μ (bset A (insert r (N' ∪ M))) := hpeel
+        _ = μ (bset A (insert r N' ∪ M)) := by
+                rw [← Finset.insert_union]
+
 end LovaszLocal
