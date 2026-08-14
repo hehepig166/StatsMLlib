@@ -1555,7 +1555,9 @@ product measure `μ = Measure.pi μi`. For any nonempty set `A ⊆ Ω`,
 
 where `d_A(x) = convexDistance x A` is the convex distance from `x` to `A`
 (the distance from the origin to the convex hull of the mismatch vectors `v(x, y)`
-for `y ∈ A`). Equivalently, `∫_Ω exp(d_A(x)² / 4) dμ(x) ≤ 1 / μ(A)`.
+for `y ∈ A`). Equivalently, when `0 < μ(A)`,
+`∫_Ω exp(d_A(x)² / 4) dμ(x) ≤ 1 / μ(A)`
+(see `talagrand_convexDistance_integral_le_one_div`, item 80.20).
 
 The proof is by induction on the dimension `n`:
 
@@ -1918,7 +1920,7 @@ theorem talagrand_convexDistance {n : ℕ} {Ω : Fin n → Type*}
       _ ≤ 1 := h_total_bound
 
 /-!
-# Talagrand Convex Distance: Tail Corollaries (Blueprint Items 80.1, 80.5, 80.10, 80.15, 80.16)
+# Talagrand Convex Distance: Tail Corollaries (Blueprint Items 80.1, 80.5, 80.10, 80.15, 80.16, 80.20)
 
 ## Main theorem
 
@@ -1937,6 +1939,8 @@ theorem talagrand_convexDistance {n : ℕ} {Ω : Fin n → Type*}
   of independent implications: `μ(A) ≥ 1/2` yields the `d_A` tail bound and
   `μ(Aᶜ) ≥ 1/2` yields the `d_{Aᶜ}` tail bound; both antecedents together force
   `μ(A) = μ(Aᶜ) = 1/2`.
+* `talagrand_convexDistance_integral_le_one_div` (Item 80.20) — conditional form
+  `∫ exp(d_A²/4) dμ ≤ 1 / μ(A)` under `0 < μ(A)`.
 -/
 
 /-- **Talagrand tail bound** (Blueprint Item 80.1).
@@ -2050,6 +2054,27 @@ theorem talagrand_convexDistance_tail_neg {n : ℕ} {Ω : Fin n → Type*}
     (h_half : 1 / 2 ≤ (Measure.pi μ Aᶜ).toReal) {t : ℝ} (ht : 0 ≤ t) :
     (Measure.pi μ {x | t ≤ convexDistance x Aᶜ}).toReal ≤ 2 * Real.exp (-(t ^ 2) / 4) := by
   exact talagrand_convexDistance_tail_half (μ := μ) Aᶜ hAc h_half ht
+
+/-- **Talagrand integral bound** (Blueprint Item 80.20).
+
+Under the hypotheses of the main theorem, if `0 < μ(A)`:
+
+  `∫_Ω exp(d_A(x)² / 4) dμ(x) ≤ 1 / μ(A)`.
+
+This is the correct conditional form of the "`1 / μ(A)`" equivalence claimed in
+the main theorem's docstring (GPT-review point 2): without the positivity
+condition the claim is false, since in Lean's reals `1 / 0 = 0` and the integral
+is not `≤ 0` in general. Proof: the main theorem `talagrand_convexDistance`
+(Item 60.10) gives `μ(A) · ∫ exp(d_A²/4) dμ ≤ 1`; dividing by `μ(A) > 0` via
+`le_div_iff₀` yields the claim. -/
+theorem talagrand_convexDistance_integral_le_one_div {n : ℕ} {Ω : Fin n → Type*}
+    [∀ i, MeasurableSpace (Ω i)] [∀ i, Fintype (Ω i)] [∀ i, MeasurableSingletonClass (Ω i)]
+    [∀ i, DecidableEq (Ω i)]
+    {μ : (i : Fin n) → Measure (Ω i)} [∀ i, IsProbabilityMeasure (μ i)]
+    (A : Set ((i : Fin n) → Ω i)) (hA : A.Nonempty)
+    (hμ : 0 < (Measure.pi μ A).toReal) :
+    ∫ x, Real.exp ((convexDistance x A) ^ 2 / 4) ∂(Measure.pi μ) ≤ 1 / (Measure.pi μ A).toReal := by
+  exact (le_div_iff₀ hμ).2 (by simpa [mul_comm] using talagrand_convexDistance (μ := μ) A hA)
 
 /-- **Talagrand two-sided tail bound** (Blueprint Item 80.16; restructured from 80.15).
 
