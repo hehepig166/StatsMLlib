@@ -49,4 +49,20 @@ for every index `i` and every finite set `S` of non-neighbors of `i` with `i ∉
 def IsDependencyGraph (G : SimpleGraph ι) (A : ι → Set Ω) : Prop :=
   ∀ i (S : Finset ι), i ∉ S → (∀ j ∈ S, ¬ G.Adj i j) → IndepSet (A i) (bset A S) μ
 
+omit [MeasurableSpace Ω] [Fintype ι] [DecidableEq ι] in
+/-- The bad-event set of the empty index set is the whole space. -/
+lemma bset_empty (A : ι → Set Ω) : bset A ∅ = Set.univ := by
+  simp [bset]
+
+attribute [simp] bset_empty
+
+omit [MeasurableSpace Ω] [Fintype ι] in
+/-- Inserting an index prepends the complement of its bad event: the event that none of the bad
+events indexed by `insert r S` occurs is the intersection of `(A r)ᶜ` with `bset A S`. -/
+lemma bset_insert (A : ι → Set Ω) (r : ι) (S : Finset ι) :
+    bset A (insert r S) = (A r)ᶜ ∩ bset A S := by
+  simp [bset]
+
+attribute [simp] bset_insert
+
 end LovaszLocal
