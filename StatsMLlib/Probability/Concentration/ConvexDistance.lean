@@ -2356,4 +2356,227 @@ theorem convexMismatchSet_nearest_point {n : ℕ} {Ω : Fin n → Type*} [∀ i,
   · -- coordinatewise nonnegativity
     exact convexMismatchSet_subset_nonneg x A hzK
 
+/-- The dot product of two coordinatewise nonnegative vectors is nonnegative. -/
+private lemma dot_nonneg {n : ℕ} {w v : EuclideanSpace ℝ (Fin n)} (hw : ∀ i, 0 ≤ w i)
+    (hv : ∀ i, 0 ≤ v i) :
+    0 ≤ w ⬝ᵥ v := by
+  calc
+    0 ≤ ∑ i : Fin n, w i * v i := by
+      refine Finset.sum_nonneg ?_
+      intro i _
+      exact mul_nonneg (hw i) (hv i)
+    _ = w ⬝ᵥ v := by
+      rfl
+
+/-- Blueprint 90.3 helper: mirror of 90.1's bounded branch, with a subtype-iInf LHS
+instead of the degenerate set-membership form.
+
+If `w` is coordinatewise nonnegative and `M` lies in the nonnegative orthant, then for
+any `z` in the convex hull of `M` the infimum of `w ⬝ᵥ ·` over `M` is at most `w ⬝ᵥ z`.
+
+Note: unlike the blueprint's sketch, no `M.Nonempty` hypothesis is needed — the
+`BddBelow`-by-`0` argument holds without it (and the linter would flag the binder as
+unused). -/
+theorem iInf_subtype_dot_le_of_mem_convexHull {n : ℕ} (w : EuclideanSpace ℝ (Fin n))
+    (M : Set (EuclideanSpace ℝ (Fin n)))
+    (hMnn : M ⊆ {v | ∀ i, 0 ≤ v i}) (hw : ∀ i, 0 ≤ w i) {z : EuclideanSpace ℝ (Fin n)}
+    (hz : z ∈ convexHull ℝ M) :
+    (⨅ v : M, w ⬝ᵥ v.1) ≤ w ⬝ᵥ z := by
+  rcases (mem_convexHull_iff_exists_fintype (R := ℝ) (E := EuclideanSpace ℝ (Fin n))
+      (s := M) (x := z)).mp hz with ⟨ι, _hι, a, z', ha₀, ha₁, hz', hz_eq⟩
+  have hB : BddBelow (Set.range (fun v : M => w ⬝ᵥ v.1)) := by
+    refine ⟨0, ?_⟩
+    intro b hb
+    rcases hb with ⟨v, rfl⟩
+    exact dot_nonneg hw (fun i => hMnn v.2 i)
+  calc
+    (⨅ v : M, w ⬝ᵥ v.1) = (∑ i, a i) * (⨅ v : M, w ⬝ᵥ v.1) := by rw [ha₁, one_mul]
+    _ = ∑ i, a i * (⨅ v : M, w ⬝ᵥ v.1) := by rw [Finset.sum_mul]
+    _ ≤ ∑ i, a i * (w ⬝ᵥ z' i) := by
+      refine Finset.sum_le_sum ?_
+      intro i hi
+      exact mul_le_mul_of_nonneg_left (ciInf_le hB ⟨z' i, hz' i⟩) (ha₀ i)
+    _ = ⟪∑ i, a i • z' i, w⟫_ℝ := by
+      calc
+        ∑ i, a i * (w ⬝ᵥ z' i) = ∑ i, a i * ⟪z' i, w⟫_ℝ := by
+          simp_rw [dot_eq_inner w]
+        _ = ⟪∑ i, a i • z' i, w⟫_ℝ := by rw [← inner_sum_smul w a z']
+    _ = w ⬝ᵥ z := by
+      rw [hz_eq]
+      exact (dot_eq_inner w z).symm
+
+/-- **Blueprint Item 90.3**: the classical dual form of Talagrand's convex distance
+(Pollard 2006):
+
+  `convexDistance x A = sSup {r | ∃ w : EuclideanSpace ℝ (Fin n),
+    ‖w‖ ≤ 1 ∧ (∀ i, 0 ≤ w i) ∧ r = ⨅ y : A, w ⬝ᵥ mismatchVector x y}`
+
+**Statement corrections** (from the 90.2/90.3 surveys):
+
+(i) `0 ≤ w` must be coordinatewise — `EuclideanSpace ℝ (Fin n)` has no order instance;
+(ii) the theorem carries `[∀ i, Fintype (Ω i)]` (compactness of `convexMismatchSet x A`,
+needed for the (≥) direction via 90.2);
+(iii) the iInf must be the *subtype* form `⨅ y : A, …`, NOT the set-membership form
+`⨅ y ∈ A, …`. On ℝ the latter elaborates to `⨅ y, ⨅ _ : y ∈ A, …`, and for `y ∉ A` the
+inner iInf is `sInf ∅ = 0` (`Real.sInf_empty`; cf. `iInf_prop_const_of_not` in the 90.1
+proof), so with `w ⬝ᵥ v(x,y) ≥ 0` the whole expression collapses to `0` for any proper
+nonempty `A` (counterexample: `n = 1`, `A = {0} ⊊ Ω`, `x ≠ 0` gives
+`convexDistance x A = 1` but RHS = `sSup {0} = 0`). The subtype iInf is the true
+infimum over `A` and matches `Metric.infDist_eq_iInf`'s subtype form directly.
+
+Proof outline: let `K = convexMismatchSet x A` (so `d = convexDistance x A = infDist 0 K`
+by rfl).
+(≤): for admissible `w` and any `z ∈ K`,
+`r ≤ w ⬝ᵥ z` via `iInf_subtype_dot_le_of_mem_convexHull`, and
+`w ⬝ᵥ z ≤ ‖z‖ * ‖w‖ ≤ ‖z‖` (Cauchy–Schwarz), so `r ≤ ⨅ z : K, ‖z‖ = d`
+(`le_ciInf` + `dist_zero_left` + `Metric.infDist_eq_iInf`); hence `sSup S ≤ d` via
+`csSup_le` (`S.Nonempty` from the `w = 0` candidate: `zero_dotProduct` + `ciInf_const`).
+(≥): the 90.2 nearest point `z ∈ K` of `0` satisfies `‖z‖ = d`, the variational
+inequality `0 ≤ z ⬝ᵥ (u − z)` on `K`, and `z ≥ 0` coordinatewise. If `z = 0` then
+`d = 0` and the `w = 0` candidate gives `0 ∈ S`. If `z ≠ 0`, take `w = ‖z‖⁻¹ • z`
+(admissible: `‖w‖ = 1`, `w ≥ 0`); for `u = v(x,y) ∈ K` the variational inequality
+gives `‖z‖² ≤ z ⬝ᵥ u`, whence `d = ‖z‖ ≤ w ⬝ᵥ u` (`smul_dotProduct` +
+`‖z‖⁻¹ * ‖z‖² = ‖z‖`), so `d ≤ ⨅ y : A, w ⬝ᵥ mismatchVector x y` and `d ∈ S`; hence
+`d ≤ sSup S` via `le_csSup` (BddAbove first). Close with `le_antisymm`. -/
+theorem convexDistance_eq_dual {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
+    [∀ i, Fintype (Ω i)] (x : (i : Fin n) → Ω i) (A : Set ((i : Fin n) → Ω i))
+    (hA : A.Nonempty) :
+    convexDistance x A = sSup {r | ∃ w : EuclideanSpace ℝ (Fin n),
+      ‖w‖ ≤ 1 ∧ (∀ i, 0 ≤ w i) ∧ r = ⨅ y : A, w ⬝ᵥ mismatchVector x y} := by
+  let S : Set ℝ := {r | ∃ w : EuclideanSpace ℝ (Fin n),
+    ‖w‖ ≤ 1 ∧ (∀ i, 0 ≤ w i) ∧ r = ⨅ y : A, w ⬝ᵥ mismatchVector x y}
+  change convexDistance x A = sSup S
+  haveI hAnon : Nonempty A := ⟨⟨hA.choose, hA.choose_spec⟩⟩
+  haveI hMnon : Nonempty (mismatchVector x '' A) :=
+    ⟨⟨mismatchVector x hA.choose, ⟨hA.choose, hA.choose_spec, rfl⟩⟩⟩
+  haveI hKnon : Nonempty (convexMismatchSet x A) :=
+    ⟨⟨mismatchVector x hA.choose,
+      subset_convexHull ℝ (mismatchVector x '' A) ⟨hA.choose, hA.choose_spec, rfl⟩⟩⟩
+  -- The (≤) direction: every element of S is bounded above by the convex distance.
+  have hforall : ∀ b ∈ S, b ≤ convexDistance x A := by
+    intro b hb
+    dsimp [S] at hb
+    rcases hb with ⟨w, hwnorm, hw, rfl⟩
+    have hz_le (z : convexMismatchSet x A) :
+        (⨅ y : A, w ⬝ᵥ mismatchVector x y) ≤ ‖z.1‖ := by
+      have hreindex :
+          (⨅ y : A, w ⬝ᵥ mismatchVector x y) ≤ ⨅ v : mismatchVector x '' A, w ⬝ᵥ v.1 := by
+        refine le_ciInf ?_
+        intro v
+        rcases v.2 with ⟨y, hyA, hyv⟩
+        have hB : BddBelow (Set.range (fun y : A => w ⬝ᵥ mismatchVector x y)) := by
+          refine ⟨0, ?_⟩
+          intro c hc
+          rcases hc with ⟨y, rfl⟩
+          exact dot_nonneg hw (fun i => by
+            rw [mismatchVector_apply]
+            by_cases h : x i = y.1 i <;> simp [h])
+        calc
+          (⨅ y : A, w ⬝ᵥ mismatchVector x y) ≤ w ⬝ᵥ mismatchVector x y := ciInf_le hB ⟨y, hyA⟩
+          _ = w ⬝ᵥ v.1 := by rw [hyv]
+      have hMnn : mismatchVector x '' A ⊆ {v | ∀ i, 0 ≤ v i} := by
+        intro v hv
+        rcases hv with ⟨y, hyA, rfl⟩
+        intro i
+        rw [mismatchVector_apply]
+        by_cases h : x i = y i <;> simp [h]
+      have hcs : w ⬝ᵥ z.1 ≤ ‖z.1‖ := by
+        calc
+          w ⬝ᵥ z.1 = ⟪z.1, w⟫_ℝ := dot_eq_inner w z.1
+          _ ≤ ‖z.1‖ * ‖w‖ := real_inner_le_norm z.1 w
+          _ ≤ ‖z.1‖ * 1 := mul_le_mul_of_nonneg_left hwnorm (norm_nonneg z.1)
+          _ = ‖z.1‖ := mul_one _
+      calc
+        (⨅ y : A, w ⬝ᵥ mismatchVector x y) ≤ ⨅ v : mismatchVector x '' A, w ⬝ᵥ v.1 := hreindex
+        _ ≤ w ⬝ᵥ z.1 :=
+          iInf_subtype_dot_le_of_mem_convexHull w (mismatchVector x '' A) hMnn hw z.2
+        _ ≤ ‖z.1‖ := hcs
+    have hle : (⨅ y : A, w ⬝ᵥ mismatchVector x y) ≤ convexDistance x A := by
+      calc
+        (⨅ y : A, w ⬝ᵥ mismatchVector x y) ≤ ⨅ z : convexMismatchSet x A, ‖z.1‖ := by
+          refine le_ciInf ?_
+          intro z
+          exact hz_le z
+        _ = ⨅ z : convexMismatchSet x A, dist (0 : EuclideanSpace ℝ (Fin n)) z.1 := by
+          simp_rw [dist_zero_left]
+        _ = Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) (convexMismatchSet x A) :=
+          (Metric.infDist_eq_iInf (s := convexMismatchSet x A) (x := (0 : EuclideanSpace ℝ (Fin n)))).symm
+        _ = convexDistance x A := rfl
+    exact hle
+  have hBdd : BddAbove S := ⟨convexDistance x A, hforall⟩
+  -- The w = 0 candidate shows S is nonempty (and is the z = 0 witness below).
+  have h0mem : (0 : ℝ) ∈ S := by
+    dsimp [S]
+    refine ⟨0, ?_, ?_, ?_⟩
+    · simp
+    · intro i
+      simp
+    · have h : (⨅ y : A, (0 : EuclideanSpace ℝ (Fin n)) ⬝ᵥ mismatchVector x y) = (0 : ℝ) := by
+        simp [zero_dotProduct, ciInf_const]
+      exact h.symm
+  have hSne : S.Nonempty := ⟨0, h0mem⟩
+  have hle_sup : sSup S ≤ convexDistance x A := csSup_le hSne hforall
+  -- The (≥) direction: exhibit an admissible w with dual value ≥ the convex distance.
+  have hge : convexDistance x A ≤ sSup S := by
+    rcases convexMismatchSet_nearest_point x A hA with ⟨z, _hzK, hznorm, hzv, hznn⟩
+    by_cases hz0 : z = 0
+    · calc
+        convexDistance x A = 0 := by
+          change Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) (convexMismatchSet x A) = 0
+          rw [← hznorm, hz0, norm_zero]
+        _ ≤ sSup S := le_csSup hBdd h0mem
+    · let w : EuclideanSpace ℝ (Fin n) := ‖z‖⁻¹ • z
+      have hwnorm : ‖w‖ = 1 := by
+        change ‖‖z‖⁻¹ • z‖ = 1
+        rw [norm_smul, Real.norm_of_nonneg (inv_nonneg_of_nonneg (norm_nonneg z))]
+        exact inv_mul_cancel₀ (norm_ne_zero_iff.mpr hz0)
+      have hw_le : ‖w‖ ≤ 1 := by
+        rw [hwnorm]
+      have hw_nn : ∀ i, 0 ≤ w i := by
+        intro i
+        change 0 ≤ (‖z‖⁻¹ • z) i
+        rw [PiLp.smul_apply]
+        exact mul_nonneg (inv_nonneg_of_nonneg (norm_nonneg z)) (hznn i)
+      have hper (y : A) : ‖z‖ ≤ w ⬝ᵥ mismatchVector x y := by
+        let u : EuclideanSpace ℝ (Fin n) := mismatchVector x y
+        have hu : u ∈ convexMismatchSet x A := by
+          dsimp [u, convexMismatchSet]
+          exact subset_convexHull ℝ (mismatchVector x '' A) ⟨y.1, y.2, rfl⟩
+        have hzz : z ⬝ᵥ z = ‖z‖ ^ 2 := by
+          calc
+            z ⬝ᵥ z = ⟪z, z⟫_ℝ := dot_eq_inner z z
+            _ = ‖z‖ ^ 2 := real_inner_self_eq_norm_sq z
+        have hzu : ‖z‖ ^ 2 ≤ z ⬝ᵥ u := by
+          have h1 : 0 ≤ z ⬝ᵥ (u - z) := hzv u hu
+          rw [dotProduct_sub] at h1
+          rw [hzz] at h1
+          nlinarith
+        calc
+          ‖z‖ = ‖z‖⁻¹ * ‖z‖ ^ 2 := by
+            rw [sq, ← mul_assoc, inv_mul_cancel₀ (norm_ne_zero_iff.mpr hz0), one_mul]
+          _ ≤ ‖z‖⁻¹ * (z ⬝ᵥ u) :=
+            mul_le_mul_of_nonneg_left hzu (inv_nonneg_of_nonneg (norm_nonneg z))
+          _ = (‖z‖⁻¹ • z) ⬝ᵥ u := by
+            exact (smul_dotProduct ‖z‖⁻¹ z u).symm
+          _ = w ⬝ᵥ u := rfl
+      have hr : ‖z‖ ≤ ⨅ y : A, w ⬝ᵥ mismatchVector x y := by
+        refine le_ciInf ?_
+        intro y
+        exact hper y
+      let r : ℝ := ⨅ y : A, w ⬝ᵥ mismatchVector x y
+      have hd_le_r : convexDistance x A ≤ r := by
+        dsimp [r]
+        change Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) (convexMismatchSet x A) ≤
+          ⨅ y : A, w ⬝ᵥ mismatchVector x y
+        calc
+          Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) (convexMismatchSet x A) = ‖z‖ := hznorm.symm
+          _ ≤ ⨅ y : A, w ⬝ᵥ mismatchVector x y := hr
+      have hr_mem : r ∈ S := by
+        dsimp [r, S]
+        refine ⟨w, hw_le, hw_nn, rfl⟩
+      calc
+        convexDistance x A ≤ r := hd_le_r
+        _ ≤ sSup S := le_csSup hBdd hr_mem
+  exact le_antisymm hge hle_sup
+
 end ClassicalDualForm
