@@ -24,7 +24,7 @@ abbrev options := #[
 package «StatsMLlib» where
   -- add any package configuration options here
   leanOptions := options
-  moreServerOptions := linter
+  moreServerOptions := linter.map fun s ↦ { s with name := `weak ++ s.name }
 
 require mathlib from git
   "https://github.com/leanprover-community/mathlib4.git" @ "v4.32.0"

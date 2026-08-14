@@ -1,3 +1,4 @@
+import Mathlib.Analysis.Convex.Combination
 import Mathlib.Analysis.Convex.Hull
 import Mathlib.Analysis.InnerProductSpace.PiL2
 import Mathlib.Algebra.BigOperators.Fin
@@ -12,6 +13,8 @@ import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import Mathlib.Analysis.Calculus.Deriv.MeanValue
 import Mathlib.Analysis.Calculus.Deriv.Pow
+import Mathlib.Analysis.Convex.Topology
+import Mathlib.Analysis.SpecificLimits.Basic
 
 /-!
 # Talagrand's Convex-Distance Inequality
@@ -1555,7 +1558,9 @@ product measure `μ = Measure.pi μi`. For any nonempty set `A ⊆ Ω`,
 
 where `d_A(x) = convexDistance x A` is the convex distance from `x` to `A`
 (the distance from the origin to the convex hull of the mismatch vectors `v(x, y)`
-for `y ∈ A`). Equivalently, `∫_Ω exp(d_A(x)² / 4) dμ(x) ≤ 1 / μ(A)`.
+for `y ∈ A`). Equivalently, when `0 < μ(A)`,
+`∫_Ω exp(d_A(x)² / 4) dμ(x) ≤ 1 / μ(A)`
+(see `talagrand_convexDistance_integral_le_one_div`, item 80.20).
 
 The proof is by induction on the dimension `n`:
 
@@ -1918,7 +1923,7 @@ theorem talagrand_convexDistance {n : ℕ} {Ω : Fin n → Type*}
       _ ≤ 1 := h_total_bound
 
 /-!
-# Talagrand Convex Distance: Tail Corollaries (Blueprint Items 80.1, 80.5, 80.10, 80.15)
+# Talagrand Convex Distance: Tail Corollaries (Blueprint Items 80.1, 80.5, 80.10, 80.15, 80.16, 80.20, 80.25)
 
 ## Main theorem
 
@@ -1933,8 +1938,13 @@ theorem talagrand_convexDistance {n : ℕ} {Ω : Fin n → Type*}
 * `talagrand_convexDistance_tail_half` (Item 80.5) — when `μ(A) ≥ 1/2`
   `μ({x : d_A(x) ≥ t}) ≤ 2 exp(-t²/4)`.
 * `talagrand_convexDistance_tail_neg` (Item 80.10) — complement form: apply 80.5 to `Aᶜ`.
-* `talagrand_convexDistance_two_sided` (Item 80.15) — conjunction of 80.5 (on `A`)
-  and 80.10 (on `Aᶜ`).
+* `talagrand_convexDistance_two_sided` (Item 80.25; restructured from 80.16) —
+  pair of independent implications: `μ(A) ≥ 1/2` yields the `d_A` tail bound and
+  `μ(Aᶜ) ≥ 1/2` yields the `d_{Aᶜ}` tail bound, with nonemptiness derived from
+  the antecedents (no explicit `hA`/`hAc` hypotheses); both antecedents together
+  force `μ(A) = μ(Aᶜ) = 1/2`.
+* `talagrand_convexDistance_integral_le_one_div` (Item 80.20) — conditional form
+  `∫ exp(d_A²/4) dμ ≤ 1 / μ(A)` under `0 < μ(A)`.
 -/
 
 /-- **Talagrand tail bound** (Blueprint Item 80.1).
@@ -2049,22 +2059,477 @@ theorem talagrand_convexDistance_tail_neg {n : ℕ} {Ω : Fin n → Type*}
     (Measure.pi μ {x | t ≤ convexDistance x Aᶜ}).toReal ≤ 2 * Real.exp (-(t ^ 2) / 4) := by
   exact talagrand_convexDistance_tail_half (μ := μ) Aᶜ hAc h_half ht
 
-/-- **Talagrand two-sided tail bound** (Blueprint Item 80.15).
+/-- **Talagrand integral bound** (Blueprint Item 80.20).
 
-When both `μ(A) ≥ 1/2` and `μ(Aᶜ) ≥ 1/2`:
+Under the hypotheses of the main theorem, if `0 < μ(A)`:
 
-  `μ({x | d_A(x) ≥ t}) ≤ 2 exp(-t²/4)` and `μ({x | d_{Aᶜ}(x) ≥ t}) ≤ 2 exp(-t²/4)`.
+  `∫_Ω exp(d_A(x)² / 4) dμ(x) ≤ 1 / μ(A)`.
 
-This is the conjunction of the half-measure tail bound (Item 80.5) applied to `A`
-and the complement form (Item 80.10) applied to `Aᶜ`. -/
+This is the correct conditional form of the "`1 / μ(A)`" equivalence claimed in
+the main theorem's docstring: without the positivity
+condition the claim is false, since in Lean's reals `1 / 0 = 0` and the integral
+is not `≤ 0` in general. Proof: the main theorem `talagrand_convexDistance`
+(Item 60.10) gives `μ(A) · ∫ exp(d_A²/4) dμ ≤ 1`; dividing by `μ(A) > 0` via
+`le_div_iff₀` yields the claim. -/
+theorem talagrand_convexDistance_integral_le_one_div {n : ℕ} {Ω : Fin n → Type*}
+    [∀ i, MeasurableSpace (Ω i)] [∀ i, Fintype (Ω i)] [∀ i, MeasurableSingletonClass (Ω i)]
+    [∀ i, DecidableEq (Ω i)]
+    {μ : (i : Fin n) → Measure (Ω i)} [∀ i, IsProbabilityMeasure (μ i)]
+    (A : Set ((i : Fin n) → Ω i)) (hA : A.Nonempty)
+    (hμ : 0 < (Measure.pi μ A).toReal) :
+    ∫ x, Real.exp ((convexDistance x A) ^ 2 / 4) ∂(Measure.pi μ) ≤ 1 / (Measure.pi μ A).toReal := by
+  exact (le_div_iff₀ hμ).2 (by simpa [mul_comm] using talagrand_convexDistance (μ := μ) A hA)
+
+/-- **Talagrand two-sided tail bound** (Blueprint Item 80.25; restructured from 80.16).
+
+Each side is an independent implication:
+
+  `1/2 ≤ μ(A)` implies `μ({x | d_A(x) ≥ t}) ≤ 2 exp(-t²/4)`, and
+  `1/2 ≤ μ(Aᶜ)` implies `μ({x | d_{Aᶜ}(x) ≥ t}) ≤ 2 exp(-t²/4)`.
+
+The explicit nonemptiness hypotheses of Item 80.16 are not needed here: each
+antecedent forces nonemptiness by contradiction, since an empty set has
+measure `0`, contradicting `1/2 ≤ μ(∅).toReal`.
+
+If both antecedents hold, then `μ(A) = μ(Aᶜ) = 1/2` (a "balanced" set), since
+`μ(A) + μ(Aᶜ) = 1`.
+
+A genuine median-based two-sided concentration theorem
+`P(|f - med f| ≥ s) ≤ 4 exp(-s²/(4L²))` additionally requires a hypothesis
+relating deviations of `f` from its median to the convex distance from the
+lower/upper median sets (e.g. `f(x) ≥ m + s ⟹ d_{A₋}(x) ≥ s/L` for
+`A₋ = {f ≤ m}`, and analogously for `A₊ = {f ≥ m}`); it does NOT follow from
+the two set implications alone. Only in the case `L = 1` does this give
+`4 exp(-s²/4)`. This is reserved as future work. -/
 theorem talagrand_convexDistance_two_sided {n : ℕ} {Ω : Fin n → Type*}
     [∀ i, MeasurableSpace (Ω i)] [∀ i, Fintype (Ω i)] [∀ i, MeasurableSingletonClass (Ω i)]
     [∀ i, DecidableEq (Ω i)]
     {μ : (i : Fin n) → Measure (Ω i)} [∀ i, IsProbabilityMeasure (μ i)]
-    (A : Set ((i : Fin n) → Ω i)) (hA : A.Nonempty) (hAc : Aᶜ.Nonempty)
-    (h_halfA : 1 / 2 ≤ (Measure.pi μ A).toReal) (h_halfAc : 1 / 2 ≤ (Measure.pi μ Aᶜ).toReal)
-    {t : ℝ} (ht : 0 ≤ t) :
-    (Measure.pi μ {x | t ≤ convexDistance x A}).toReal ≤ 2 * Real.exp (-(t ^ 2) / 4) ∧
-      (Measure.pi μ {x | t ≤ convexDistance x Aᶜ}).toReal ≤ 2 * Real.exp (-(t ^ 2) / 4) := by
-  exact ⟨talagrand_convexDistance_tail_half (μ := μ) A hA h_halfA ht,
-    talagrand_convexDistance_tail_neg (μ := μ) A hAc h_halfAc ht⟩
+    (A : Set ((i : Fin n) → Ω i)) {t : ℝ} (ht : 0 ≤ t) :
+    (1 / 2 ≤ (Measure.pi μ A).toReal →
+      (Measure.pi μ {x | t ≤ convexDistance x A}).toReal ≤ 2 * Real.exp (-(t ^ 2) / 4))
+    ∧
+    (1 / 2 ≤ (Measure.pi μ Aᶜ).toReal →
+      (Measure.pi μ {x | t ≤ convexDistance x Aᶜ}).toReal ≤ 2 * Real.exp (-(t ^ 2) / 4)) := by
+  exact ⟨fun hh =>
+    let hA' : A.Nonempty := by
+      by_contra hne
+      have hAeq : A = ∅ := Set.not_nonempty_iff_eq_empty.mp hne
+      have hμ : (Measure.pi μ A).toReal = 0 := by simp [hAeq]
+      nlinarith
+    talagrand_convexDistance_tail_half (μ := μ) A hA' hh ht,
+    fun hh =>
+    let hAc' : Aᶜ.Nonempty := by
+      by_contra hne
+      have hAeq : Aᶜ = ∅ := Set.not_nonempty_iff_eq_empty.mp hne
+      have hμ : (Measure.pi μ Aᶜ).toReal = 0 := by simp [hAeq]
+      nlinarith
+    talagrand_convexDistance_tail_neg (μ := μ) A hAc' hh ht⟩
+
+/-! # Classical Dual Form (Blueprint Items 90.2, 90.3, 90.5) -/
+
+section ClassicalDualForm
+
+local notation "⟪" x ", " y "⟫_ℝ" => inner ℝ x y
+
+/-- The dot product `w ⬝ᵥ x` equals the real inner product `⟪x, w⟫`. -/
+private lemma dot_eq_inner {n : ℕ} (w x : EuclideanSpace ℝ (Fin n)) :
+    w ⬝ᵥ x = ⟪x, w⟫_ℝ := by
+  rw [EuclideanSpace.inner_eq_star_dotProduct]
+  simp
+
+/-- Linearity of the inner product `⟪·, w⟫` through a finite convex combination. -/
+private lemma inner_sum_smul {n : ℕ} {ι : Type*} [Fintype ι] (w : EuclideanSpace ℝ (Fin n))
+    (a : ι → ℝ) (z : ι → EuclideanSpace ℝ (Fin n)) :
+    ⟪∑ i, a i • z i, w⟫_ℝ = ∑ i, a i * ⟪z i, w⟫_ℝ := by
+  calc
+    ⟪∑ i, a i • z i, w⟫_ℝ = ∑ i, ⟪a i • z i, w⟫_ℝ := by
+      simpa using sum_inner Finset.univ (fun i => a i • z i) w
+    _ = ∑ i, a i * ⟪z i, w⟫_ℝ := by
+      simp_rw [inner_smul_left]
+      simp
+
+/-- Blueprint 90.2(a): the convex hull of the finite set of mismatch vectors is compact. -/
+theorem convexMismatchSet_isCompact {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
+    [∀ i, Fintype (Ω i)] (x : (i : Fin n) → Ω i) (A : Set ((i : Fin n) → Ω i)) :
+    IsCompact (convexMismatchSet x A) := by
+  unfold convexMismatchSet
+  exact Set.Finite.isCompact_convexHull (𝕜 := ℝ)
+    (Set.Finite.image (mismatchVector x) (Set.Finite.subset Set.finite_univ A.subset_univ))
+
+/-- Blueprint 90.2(a'): in particular the set is closed. -/
+theorem convexMismatchSet_isClosed {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
+    [∀ i, Fintype (Ω i)] (x : (i : Fin n) → Ω i) (A : Set ((i : Fin n) → Ω i)) :
+    IsClosed (convexMismatchSet x A) :=
+  (convexMismatchSet_isCompact x A).isClosed
+
+/-- Blueprint 90.2(b): a compact nonempty set contains a point of minimal norm
+attaining `Metric.infDist 0 K`. -/
+theorem exists_norm_eq_infDist_zero {E : Type*} [NormedAddCommGroup E] (K : Set E)
+    (hK : IsCompact K) (hne : K.Nonempty) :
+    ∃ z ∈ K, ‖z‖ = Metric.infDist (0 : E) K := by
+  rcases hK.exists_infDist_eq_dist hne (0 : E) with ⟨z, hzK, hz⟩
+  refine ⟨z, hzK, ?_⟩
+  rw [hz, dist_zero_left]
+
+/-- Blueprint 90.2(c): the variational inequality for the nearest point to `0` in a
+closed (convex) set. -/
+theorem variational_inequality_nearest_point {E : Type*} [NormedAddCommGroup E]
+    [InnerProductSpace ℝ E] (K : Set E) (hKconv : Convex ℝ K) (z : E) (hz : z ∈ K)
+    (hzmin : ∀ u ∈ K, ‖z‖ ≤ ‖u‖) :
+    ∀ u ∈ K, 0 ≤ inner ℝ z (u - z) := by
+  intro u hu
+  -- For every t ∈ (0, 1], `z + t • (u - z) ∈ K` by convexity, so `‖z‖ ≤ ‖z + t • (u - z)‖`;
+  -- expanding the squared norms gives `0 ≤ 2⟪z, u - z⟫ + t ‖u - z‖²`.
+  have hstep (t : ℝ) (ht0 : 0 < t) (ht1 : t ≤ 1) :
+      0 ≤ 2 * inner ℝ z (u - z) + t * ‖u - z‖ ^ 2 := by
+    have ht : t ∈ Set.Icc (0 : ℝ) 1 := ⟨le_of_lt ht0, ht1⟩
+    have hmem : z + t • (u - z) ∈ K := Convex.add_smul_sub_mem hKconv hz hu ht
+    have hle : ‖z‖ ≤ ‖z + t • (u - z)‖ := hzmin (z + t • (u - z)) hmem
+    have hsq : ‖z‖ ^ 2 ≤ ‖z + t • (u - z)‖ ^ 2 :=
+      (sq_le_sq₀ (norm_nonneg z) (norm_nonneg (z + t • (u - z)))).mpr hle
+    rw [norm_add_sq_real, real_inner_smul_right, norm_smul_of_nonneg (le_of_lt ht0)] at hsq
+    have hmul : 0 ≤ t * (2 * inner ℝ z (u - z) + t * ‖u - z‖ ^ 2) := by
+      nlinarith
+    exact nonneg_of_mul_nonneg_right hmul ht0
+  -- Take the sequence t_k = 1 / (k + 1) → 0 and pass to the limit.
+  have hlim : Filter.Tendsto
+      (fun k : ℕ => 2 * inner ℝ z (u - z) + (1 / ((k : ℝ) + 1)) * ‖u - z‖ ^ 2)
+      Filter.atTop (nhds (2 * inner ℝ z (u - z))) := by
+    simpa using (tendsto_const_nhds.add
+      ((tendsto_one_div_add_atTop_nhds_zero_nat (𝕜 := ℝ)).mul_const (‖u - z‖ ^ 2)))
+  have hge : 0 ≤ 2 * inner ℝ z (u - z) := by
+    refine ge_of_tendsto hlim ?_
+    refine Filter.mem_of_superset (Filter.univ_mem : (Set.univ : Set ℕ) ∈ Filter.atTop) ?_
+    intro k hk
+    have hk' : (0 : ℝ) ≤ k := by positivity
+    exact hstep (1 / ((k : ℝ) + 1)) (by positivity)
+      ((div_le_one (by positivity : (0 : ℝ) < (k : ℝ) + 1)).mpr (by linarith))
+  exact nonneg_of_mul_nonneg_right hge (by positivity)
+
+/-- Blueprint 90.2(d): the mismatch set lies in the nonnegative orthant. -/
+theorem convexMismatchSet_subset_nonneg {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
+    (x : (i : Fin n) → Ω i) (A : Set ((i : Fin n) → Ω i)) :
+    convexMismatchSet x A ⊆ {v : EuclideanSpace ℝ (Fin n) | ∀ i, 0 ≤ v i} := by
+  unfold convexMismatchSet
+  apply convexHull_min
+  · -- every generator has {0,1}-valued coordinates, hence nonnegative coordinates
+    intro v hv
+    rcases hv with ⟨y, hy, rfl⟩
+    intro i
+    by_cases h : x i = y i <;> simp [h]
+  · -- the orthant is convex (direct check)
+    intro x hx y hy a b ha hb hab i
+    have hi : (a • x + b • y) i = a * x i + b * y i := by simp
+    rw [hi]
+    nlinarith [mul_nonneg ha (hx i), mul_nonneg hb (hy i)]
+
+/-- Blueprint 90.2: the nearest-point package for `K = convexMismatchSet x A`. -/
+theorem convexMismatchSet_nearest_point {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
+    [∀ i, Fintype (Ω i)] (x : (i : Fin n) → Ω i) (A : Set ((i : Fin n) → Ω i)) (hA : A.Nonempty) :
+    ∃ z ∈ convexMismatchSet x A,
+      ‖z‖ = Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) (convexMismatchSet x A) ∧
+      (∀ u ∈ convexMismatchSet x A, 0 ≤ z ⬝ᵥ (u - z)) ∧ ∀ i, 0 ≤ z i := by
+  let K := convexMismatchSet x A
+  have hK : IsCompact K := by
+    simpa [K] using convexMismatchSet_isCompact (Ω := Ω) x A
+  have hne : K.Nonempty := by
+    rcases hA with ⟨y, hy⟩
+    refine ⟨mismatchVector x y, ?_⟩
+    dsimp [K, convexMismatchSet]
+    exact subset_convexHull ℝ (mismatchVector x '' A) ⟨y, hy, rfl⟩
+  have hKconv : Convex ℝ K := by
+    dsimp [K, convexMismatchSet]
+    exact convex_convexHull ℝ (mismatchVector x '' A)
+  rcases exists_norm_eq_infDist_zero K hK hne with ⟨z, hzK, hznorm⟩
+  have hzmin : ∀ u ∈ K, ‖z‖ ≤ ‖u‖ := by
+    intro u hu
+    have hle : Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) K ≤ ‖u‖ := by
+      calc
+        Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) K ≤
+            dist (0 : EuclideanSpace ℝ (Fin n)) u := Metric.infDist_le_dist_of_mem hu
+        _ = ‖u‖ := by rw [dist_zero_left]
+    rw [hznorm]
+    exact hle
+  have hzv : ∀ u ∈ K, 0 ≤ inner ℝ z (u - z) :=
+    variational_inequality_nearest_point K hKconv z hzK hzmin
+  refine ⟨z, hzK, hznorm, ?_, ?_⟩
+  · -- variational inequality, converted from the inner product to the dot product
+    intro u hu
+    have h : 0 ≤ inner ℝ z (u - z) := hzv u hu
+    rw [real_inner_comm, EuclideanSpace.inner_eq_star_dotProduct] at h
+    simpa using h
+  · -- coordinatewise nonnegativity
+    exact convexMismatchSet_subset_nonneg x A hzK
+
+/-- The dot product of two coordinatewise nonnegative vectors is nonnegative. -/
+private lemma dot_nonneg {n : ℕ} {w v : EuclideanSpace ℝ (Fin n)} (hw : ∀ i, 0 ≤ w i)
+    (hv : ∀ i, 0 ≤ v i) :
+    0 ≤ w ⬝ᵥ v := by
+  calc
+    0 ≤ ∑ i : Fin n, w i * v i := by
+      refine Finset.sum_nonneg ?_
+      intro i _
+      exact mul_nonneg (hw i) (hv i)
+    _ = w ⬝ᵥ v := by
+      rfl
+
+/-- Blueprint 90.3 / 90.5 helper: the core convex-combination bound, with a
+subtype-iInf LHS instead of the degenerate set-membership form (no `sInf ∅ = 0`
+fallback). It is the per-hull-point step used by the (≥) direction of the refactored
+`iInf_inner_convexHull` (Item 90.5) and by `convexDistance_eq_dual` (Item 90.3).
+
+If `w` is coordinatewise nonnegative and `M` lies in the nonnegative orthant, then for
+any `z` in the convex hull of `M` the infimum of `w ⬝ᵥ ·` over `M` is at most `w ⬝ᵥ z`.
+
+Note: unlike the blueprint's sketch, no `M.Nonempty` hypothesis is needed — the
+`BddBelow`-by-`0` argument holds without it (and the linter would flag the binder as
+unused). -/
+theorem iInf_subtype_dot_le_of_mem_convexHull {n : ℕ} (w : EuclideanSpace ℝ (Fin n))
+    (M : Set (EuclideanSpace ℝ (Fin n)))
+    (hMnn : M ⊆ {v | ∀ i, 0 ≤ v i}) (hw : ∀ i, 0 ≤ w i) {z : EuclideanSpace ℝ (Fin n)}
+    (hz : z ∈ convexHull ℝ M) :
+    (⨅ v : M, w ⬝ᵥ v.1) ≤ w ⬝ᵥ z := by
+  rcases (mem_convexHull_iff_exists_fintype (R := ℝ) (E := EuclideanSpace ℝ (Fin n))
+      (s := M) (x := z)).mp hz with ⟨ι, _hι, a, z', ha₀, ha₁, hz', hz_eq⟩
+  have hB : BddBelow (Set.range (fun v : M => w ⬝ᵥ v.1)) := by
+    refine ⟨0, ?_⟩
+    intro b hb
+    rcases hb with ⟨v, rfl⟩
+    exact dot_nonneg hw (fun i => hMnn v.2 i)
+  calc
+    (⨅ v : M, w ⬝ᵥ v.1) = (∑ i, a i) * (⨅ v : M, w ⬝ᵥ v.1) := by rw [ha₁, one_mul]
+    _ = ∑ i, a i * (⨅ v : M, w ⬝ᵥ v.1) := by rw [Finset.sum_mul]
+    _ ≤ ∑ i, a i * (w ⬝ᵥ z' i) := by
+      refine Finset.sum_le_sum ?_
+      intro i hi
+      exact mul_le_mul_of_nonneg_left (ciInf_le hB ⟨z' i, hz' i⟩) (ha₀ i)
+    _ = ⟪∑ i, a i • z' i, w⟫_ℝ := by
+      calc
+        ∑ i, a i * (w ⬝ᵥ z' i) = ∑ i, a i * ⟪z' i, w⟫_ℝ := by
+          simp_rw [dot_eq_inner w]
+        _ = ⟪∑ i, a i • z' i, w⟫_ℝ := by rw [← inner_sum_smul w a z']
+    _ = w ⬝ᵥ z := by
+      rw [hz_eq]
+      exact (dot_eq_inner w z).symm
+
+/-- **Blueprint Items 90.1 / 90.5** (GPT-v2 refactor): taking the convex hull does
+not change the infimum of the linear functional `w ⬝ᵥ ·`, in the *subtype* form:
+
+  `(⨅ z : convexHull ℝ M, w ⬝ᵥ z.1) = ⨅ v : M, w ⬝ᵥ v.1`
+
+for `w : EuclideanSpace ℝ (Fin n)` coordinatewise nonnegative and nonempty
+`M ⊆ {v | ∀ i, 0 ≤ v i}`. This replaces the degenerate set-membership form
+`(⨅ z ∈ convexHull ℝ M, w ⬝ᵥ z) = ⨅ v ∈ M, w ⬝ᵥ v` of the original Item 90.1: on ℝ
+the latter elaborates to pointwise `iInf`s over the membership propositions, where
+the inner `iInf` over a false proposition collapses to `sInf ∅ = 0`
+(`Real.sInf_empty`), forcing the old proof to split on `BddBelow` and special-case
+the fallback value `0`. The subtype form needs no such fallback.
+
+The nonnegativity hypotheses (`hMnn`, `hw`) supply the `BddBelow`-by-`0` bound for
+free (via `dot_nonneg`) — the general form without them would need an explicit
+`BddBelow` hypothesis, as in the bounded branch of the old proof. `hM` provides the
+`Nonempty` instances for both subtype `iInf`s. The (≥) direction is exactly
+`iInf_subtype_dot_le_of_mem_convexHull` applied per hull point; the (≤) direction
+embeds each `v ∈ M` into the hull subtype. -/
+theorem iInf_inner_convexHull {n : ℕ} (w : EuclideanSpace ℝ (Fin n))
+    (M : Set (EuclideanSpace ℝ (Fin n)))
+    (hMnn : M ⊆ {v | ∀ i, 0 ≤ v i}) (hw : ∀ i, 0 ≤ w i) (hM : M.Nonempty) :
+    (⨅ z : convexHull ℝ M, w ⬝ᵥ z.1) = (⨅ v : M, w ⬝ᵥ v.1) := by
+  haveI : Nonempty M := ⟨⟨hM.choose, hM.choose_spec⟩⟩
+  haveI : Nonempty (convexHull ℝ M) :=
+    ⟨⟨hM.choose, subset_convexHull ℝ M hM.choose_spec⟩⟩
+  -- (≥) pointwise: the M-iInf lower-bounds every hull value (90.3 helper)
+  have hp : ∀ z : convexHull ℝ M, (⨅ v : M, w ⬝ᵥ v.1) ≤ w ⬝ᵥ z.1 :=
+    fun z => iInf_subtype_dot_le_of_mem_convexHull w M hMnn hw z.2
+  -- hull-range BddBelow derived from hp (bound = the M-iInf)
+  have hB_hull : BddBelow (Set.range (fun z : convexHull ℝ M => w ⬝ᵥ z.1)) := by
+    refine ⟨⨅ v : M, w ⬝ᵥ v.1, ?_⟩
+    intro b hb
+    rcases hb with ⟨z, rfl⟩
+    exact hp z
+  refine le_antisymm ?_ ?_
+  · -- (≤): each v ∈ M embeds into the hull subtype
+    refine le_ciInf ?_
+    intro v
+    exact ciInf_le hB_hull ⟨v.1, subset_convexHull ℝ M v.2⟩
+  · -- (≥): le_ciInf over the hull subtype with the pointwise bound
+    refine le_ciInf hp
+
+/-- **Blueprint Item 90.3**: the classical dual form of Talagrand's convex distance
+(Pollard 2006):
+
+  `convexDistance x A = sSup {r | ∃ w : EuclideanSpace ℝ (Fin n),
+    ‖w‖ ≤ 1 ∧ (∀ i, 0 ≤ w i) ∧ r = ⨅ y : A, w ⬝ᵥ mismatchVector x y}`
+
+**Statement corrections** (from the 90.2/90.3 surveys):
+
+(i) `0 ≤ w` must be coordinatewise — `EuclideanSpace ℝ (Fin n)` has no order instance;
+(ii) the theorem carries `[∀ i, Fintype (Ω i)]` (compactness of `convexMismatchSet x A`,
+needed for the (≥) direction via 90.2);
+(iii) the iInf must be the *subtype* form `⨅ y : A, …`, NOT the set-membership form
+`⨅ y ∈ A, …`. On ℝ the latter elaborates to `⨅ y, ⨅ _ : y ∈ A, …`, and for `y ∉ A` the
+inner iInf is `sInf ∅ = 0` (`Real.sInf_empty`), so with `w ⬝ᵥ v(x,y) ≥ 0` the whole
+expression collapses to `0` for any proper nonempty `A` (counterexample: `n = 1`,
+`A = {0} ⊊ Ω`, `x ≠ 0` gives `convexDistance x A = 1` but RHS = `sSup {0} = 0`). This
+is exactly the pitfall motivating the subtype-form refactor of `iInf_inner_convexHull`
+(Blueprint Item 90.5), which replaced the degenerate set-membership form and its
+`sInf ∅ = 0` fallback. The subtype iInf is the true infimum over `A` and matches
+`Metric.infDist_eq_iInf`'s subtype form directly.
+
+Proof outline: let `K = convexMismatchSet x A` (so `d = convexDistance x A = infDist 0 K`
+by rfl).
+(≤): for admissible `w` and any `z ∈ K`,
+`r ≤ w ⬝ᵥ z` via `iInf_subtype_dot_le_of_mem_convexHull`, and
+`w ⬝ᵥ z ≤ ‖z‖ * ‖w‖ ≤ ‖z‖` (Cauchy–Schwarz), so `r ≤ ⨅ z : K, ‖z‖ = d`
+(`le_ciInf` + `dist_zero_left` + `Metric.infDist_eq_iInf`); hence `sSup S ≤ d` via
+`csSup_le` (`S.Nonempty` from the `w = 0` candidate: `zero_dotProduct` + `ciInf_const`).
+(≥): the 90.2 nearest point `z ∈ K` of `0` satisfies `‖z‖ = d`, the variational
+inequality `0 ≤ z ⬝ᵥ (u − z)` on `K`, and `z ≥ 0` coordinatewise. If `z = 0` then
+`d = 0` and the `w = 0` candidate gives `0 ∈ S`. If `z ≠ 0`, take `w = ‖z‖⁻¹ • z`
+(admissible: `‖w‖ = 1`, `w ≥ 0`); for `u = v(x,y) ∈ K` the variational inequality
+gives `‖z‖² ≤ z ⬝ᵥ u`, whence `d = ‖z‖ ≤ w ⬝ᵥ u` (`smul_dotProduct` +
+`‖z‖⁻¹ * ‖z‖² = ‖z‖`), so `d ≤ ⨅ y : A, w ⬝ᵥ mismatchVector x y` and `d ∈ S`; hence
+`d ≤ sSup S` via `le_csSup` (BddAbove first). Close with `le_antisymm`. -/
+theorem convexDistance_eq_dual {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
+    [∀ i, Fintype (Ω i)] (x : (i : Fin n) → Ω i) (A : Set ((i : Fin n) → Ω i))
+    (hA : A.Nonempty) :
+    convexDistance x A = sSup {r | ∃ w : EuclideanSpace ℝ (Fin n),
+      ‖w‖ ≤ 1 ∧ (∀ i, 0 ≤ w i) ∧ r = ⨅ y : A, w ⬝ᵥ mismatchVector x y} := by
+  let S : Set ℝ := {r | ∃ w : EuclideanSpace ℝ (Fin n),
+    ‖w‖ ≤ 1 ∧ (∀ i, 0 ≤ w i) ∧ r = ⨅ y : A, w ⬝ᵥ mismatchVector x y}
+  change convexDistance x A = sSup S
+  haveI hAnon : Nonempty A := ⟨⟨hA.choose, hA.choose_spec⟩⟩
+  haveI hMnon : Nonempty (mismatchVector x '' A) :=
+    ⟨⟨mismatchVector x hA.choose, ⟨hA.choose, hA.choose_spec, rfl⟩⟩⟩
+  haveI hKnon : Nonempty (convexMismatchSet x A) :=
+    ⟨⟨mismatchVector x hA.choose,
+      subset_convexHull ℝ (mismatchVector x '' A) ⟨hA.choose, hA.choose_spec, rfl⟩⟩⟩
+  -- The (≤) direction: every element of S is bounded above by the convex distance.
+  have hforall : ∀ b ∈ S, b ≤ convexDistance x A := by
+    intro b hb
+    dsimp [S] at hb
+    rcases hb with ⟨w, hwnorm, hw, rfl⟩
+    have hz_le (z : convexMismatchSet x A) :
+        (⨅ y : A, w ⬝ᵥ mismatchVector x y) ≤ ‖z.1‖ := by
+      have hreindex :
+          (⨅ y : A, w ⬝ᵥ mismatchVector x y) ≤ ⨅ v : mismatchVector x '' A, w ⬝ᵥ v.1 := by
+        refine le_ciInf ?_
+        intro v
+        rcases v.2 with ⟨y, hyA, hyv⟩
+        have hB : BddBelow (Set.range (fun y : A => w ⬝ᵥ mismatchVector x y)) := by
+          refine ⟨0, ?_⟩
+          intro c hc
+          rcases hc with ⟨y, rfl⟩
+          exact dot_nonneg hw (fun i => by
+            rw [mismatchVector_apply]
+            by_cases h : x i = y.1 i <;> simp [h])
+        calc
+          (⨅ y : A, w ⬝ᵥ mismatchVector x y) ≤ w ⬝ᵥ mismatchVector x y := ciInf_le hB ⟨y, hyA⟩
+          _ = w ⬝ᵥ v.1 := by rw [hyv]
+      have hMnn : mismatchVector x '' A ⊆ {v | ∀ i, 0 ≤ v i} := by
+        intro v hv
+        rcases hv with ⟨y, hyA, rfl⟩
+        intro i
+        rw [mismatchVector_apply]
+        by_cases h : x i = y i <;> simp [h]
+      have hcs : w ⬝ᵥ z.1 ≤ ‖z.1‖ := by
+        calc
+          w ⬝ᵥ z.1 = ⟪z.1, w⟫_ℝ := dot_eq_inner w z.1
+          _ ≤ ‖z.1‖ * ‖w‖ := real_inner_le_norm z.1 w
+          _ ≤ ‖z.1‖ * 1 := mul_le_mul_of_nonneg_left hwnorm (norm_nonneg z.1)
+          _ = ‖z.1‖ := mul_one _
+      calc
+        (⨅ y : A, w ⬝ᵥ mismatchVector x y) ≤ ⨅ v : mismatchVector x '' A, w ⬝ᵥ v.1 := hreindex
+        _ ≤ w ⬝ᵥ z.1 :=
+          iInf_subtype_dot_le_of_mem_convexHull w (mismatchVector x '' A) hMnn hw z.2
+        _ ≤ ‖z.1‖ := hcs
+    have hle : (⨅ y : A, w ⬝ᵥ mismatchVector x y) ≤ convexDistance x A := by
+      calc
+        (⨅ y : A, w ⬝ᵥ mismatchVector x y) ≤ ⨅ z : convexMismatchSet x A, ‖z.1‖ := by
+          refine le_ciInf ?_
+          intro z
+          exact hz_le z
+        _ = ⨅ z : convexMismatchSet x A, dist (0 : EuclideanSpace ℝ (Fin n)) z.1 := by
+          simp_rw [dist_zero_left]
+        _ = Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) (convexMismatchSet x A) :=
+          (Metric.infDist_eq_iInf (s := convexMismatchSet x A) (x := (0 : EuclideanSpace ℝ (Fin n)))).symm
+        _ = convexDistance x A := rfl
+    exact hle
+  have hBdd : BddAbove S := ⟨convexDistance x A, hforall⟩
+  -- The w = 0 candidate shows S is nonempty (and is the z = 0 witness below).
+  have h0mem : (0 : ℝ) ∈ S := by
+    dsimp [S]
+    refine ⟨0, ?_, ?_, ?_⟩
+    · simp
+    · intro i
+      simp
+    · have h : (⨅ y : A, (0 : EuclideanSpace ℝ (Fin n)) ⬝ᵥ mismatchVector x y) = (0 : ℝ) := by
+        simp [zero_dotProduct, ciInf_const]
+      exact h.symm
+  have hSne : S.Nonempty := ⟨0, h0mem⟩
+  have hle_sup : sSup S ≤ convexDistance x A := csSup_le hSne hforall
+  -- The (≥) direction: exhibit an admissible w with dual value ≥ the convex distance.
+  have hge : convexDistance x A ≤ sSup S := by
+    rcases convexMismatchSet_nearest_point x A hA with ⟨z, _hzK, hznorm, hzv, hznn⟩
+    by_cases hz0 : z = 0
+    · calc
+        convexDistance x A = 0 := by
+          change Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) (convexMismatchSet x A) = 0
+          rw [← hznorm, hz0, norm_zero]
+        _ ≤ sSup S := le_csSup hBdd h0mem
+    · let w : EuclideanSpace ℝ (Fin n) := ‖z‖⁻¹ • z
+      have hwnorm : ‖w‖ = 1 := by
+        change ‖‖z‖⁻¹ • z‖ = 1
+        rw [norm_smul, Real.norm_of_nonneg (inv_nonneg_of_nonneg (norm_nonneg z))]
+        exact inv_mul_cancel₀ (norm_ne_zero_iff.mpr hz0)
+      have hw_le : ‖w‖ ≤ 1 := by
+        rw [hwnorm]
+      have hw_nn : ∀ i, 0 ≤ w i := by
+        intro i
+        change 0 ≤ (‖z‖⁻¹ • z) i
+        rw [PiLp.smul_apply]
+        exact mul_nonneg (inv_nonneg_of_nonneg (norm_nonneg z)) (hznn i)
+      have hper (y : A) : ‖z‖ ≤ w ⬝ᵥ mismatchVector x y := by
+        let u : EuclideanSpace ℝ (Fin n) := mismatchVector x y
+        have hu : u ∈ convexMismatchSet x A := by
+          dsimp [u, convexMismatchSet]
+          exact subset_convexHull ℝ (mismatchVector x '' A) ⟨y.1, y.2, rfl⟩
+        have hzz : z ⬝ᵥ z = ‖z‖ ^ 2 := by
+          calc
+            z ⬝ᵥ z = ⟪z, z⟫_ℝ := dot_eq_inner z z
+            _ = ‖z‖ ^ 2 := real_inner_self_eq_norm_sq z
+        have hzu : ‖z‖ ^ 2 ≤ z ⬝ᵥ u := by
+          have h1 : 0 ≤ z ⬝ᵥ (u - z) := hzv u hu
+          rw [dotProduct_sub] at h1
+          rw [hzz] at h1
+          nlinarith
+        calc
+          ‖z‖ = ‖z‖⁻¹ * ‖z‖ ^ 2 := by
+            rw [sq, ← mul_assoc, inv_mul_cancel₀ (norm_ne_zero_iff.mpr hz0), one_mul]
+          _ ≤ ‖z‖⁻¹ * (z ⬝ᵥ u) :=
+            mul_le_mul_of_nonneg_left hzu (inv_nonneg_of_nonneg (norm_nonneg z))
+          _ = (‖z‖⁻¹ • z) ⬝ᵥ u := by
+            exact (smul_dotProduct ‖z‖⁻¹ z u).symm
+          _ = w ⬝ᵥ u := rfl
+      have hr : ‖z‖ ≤ ⨅ y : A, w ⬝ᵥ mismatchVector x y := by
+        refine le_ciInf ?_
+        intro y
+        exact hper y
+      let r : ℝ := ⨅ y : A, w ⬝ᵥ mismatchVector x y
+      have hd_le_r : convexDistance x A ≤ r := by
+        dsimp [r]
+        change Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) (convexMismatchSet x A) ≤
+          ⨅ y : A, w ⬝ᵥ mismatchVector x y
+        calc
+          Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) (convexMismatchSet x A) = ‖z‖ := hznorm.symm
+          _ ≤ ⨅ y : A, w ⬝ᵥ mismatchVector x y := hr
+      have hr_mem : r ∈ S := by
+        dsimp [r, S]
+        refine ⟨w, hw_le, hw_nn, rfl⟩
+      calc
+        convexDistance x A ≤ r := hd_le_r
+        _ ≤ sSup S := le_csSup hBdd hr_mem
+  exact le_antisymm hge hle_sup
+
+end ClassicalDualForm
