@@ -344,4 +344,15 @@ theorem lovaszLocalLemma_pos (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i
   have hofReal : 0 < ENNReal.ofReal (∏ i, (1 - x i)) := ENNReal.ofReal_pos.mpr hprod
   exact lt_of_lt_of_le hofReal (lovaszLocalLemma A hA hdg hx₀ hx₁ hLLL)
 
+omit [DecidableEq ι] in
+/-- ℝ-valued corollary of the asymmetric LLL via `μ.real`: the product bound holds for the
+real-valued probability of avoiding all bad events. -/
+theorem lovaszLocalLemma_probReal (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i))
+    {G : SimpleGraph ι} [DecidableRel G.Adj] (hdg : IsDependencyGraph (μ := μ) G A)
+    {x : ι → ℝ} (hx₀ : ∀ i, 0 ≤ x i) (hx₁ : ∀ i, x i < 1)
+    (hLLL : ∀ i, μ (A i) ≤ ENNReal.ofReal (x i * ∏ j ∈ G.neighborFinset i, (1 - x j))) :
+    ∏ i, (1 - x i) ≤ μ.real (⋂ i, (A i)ᶜ) := by
+  exact (ENNReal.ofReal_le_iff_le_toReal (measure_ne_top μ (⋂ i, (A i)ᶜ))).mp
+    (lovaszLocalLemma A hA hdg hx₀ hx₁ hLLL)
+
 end LovaszLocal
