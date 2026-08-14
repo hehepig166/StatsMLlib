@@ -116,4 +116,18 @@ lemma ofReal_one_sub {x : ℝ} (hx : 0 ≤ x) :
     ENNReal.ofReal (1 - x) = 1 - ENNReal.ofReal x := by
   simpa using (ENNReal.ofReal_sub 1 hx)
 
+omit [Fintype ι] in
+/-- Peeling identity: inserting an index into the index set peels off its bad event — the measure
+of the event that none of the bad events indexed by `insert r S` occurs equals the measure of
+`bset A S` minus the "bad part" `A r ∩ bset A S` (a disjoint splitting, valid since `μ` is a
+probability measure). -/
+lemma measure_bset_insert (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i))
+    {S : Finset ι} {r : ι} :
+    μ (bset A (insert r S)) = μ (bset A S) - μ (A r ∩ bset A S) := by
+  rw [bset_insert]
+  rw [ENNReal.sub_eq_of_eq_add (measure_ne_top μ (A r ∩ bset A S))]
+  rw [← measure_inter_add_sdiff (bset A S) (hA r)]
+  rw [Set.inter_comm, Set.sdiff_eq, Set.inter_comm]
+  ac_rfl
+
 end LovaszLocal
