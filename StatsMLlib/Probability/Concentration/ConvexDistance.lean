@@ -13,6 +13,8 @@ import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import Mathlib.Analysis.Calculus.Deriv.MeanValue
 import Mathlib.Analysis.Calculus.Deriv.Pow
+import Mathlib.Analysis.Convex.Topology
+import Mathlib.Analysis.SpecificLimits.Basic
 
 /-!
 # Talagrand's Convex-Distance Inequality
@@ -2240,5 +2242,118 @@ theorem iInf_inner_convexHull {n : ℕ} (w : EuclideanSpace ℝ (Fin n))
     have hg_not : ¬BddBelow (Set.range (fun z : EuclideanSpace ℝ (Fin n) => ⨅ _ : z ∈ convexHull ℝ M, w ⬝ᵥ z)) :=
       fun hg => hB (BddBelow.mono hsubset hg)
     rw [csInf_of_not_bddBelow hg_not, csInf_of_not_bddBelow hB]
+
+/-- Blueprint 90.2(a): the convex hull of the finite set of mismatch vectors is compact. -/
+theorem convexMismatchSet_isCompact {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
+    [∀ i, Fintype (Ω i)] (x : (i : Fin n) → Ω i) (A : Set ((i : Fin n) → Ω i)) :
+    IsCompact (convexMismatchSet x A) := by
+  unfold convexMismatchSet
+  exact Set.Finite.isCompact_convexHull (𝕜 := ℝ)
+    (Set.Finite.image (mismatchVector x) (Set.Finite.subset Set.finite_univ A.subset_univ))
+
+/-- Blueprint 90.2(a'): in particular the set is closed. -/
+theorem convexMismatchSet_isClosed {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
+    [∀ i, Fintype (Ω i)] (x : (i : Fin n) → Ω i) (A : Set ((i : Fin n) → Ω i)) :
+    IsClosed (convexMismatchSet x A) :=
+  (convexMismatchSet_isCompact x A).isClosed
+
+/-- Blueprint 90.2(b): a compact nonempty set contains a point of minimal norm
+attaining `Metric.infDist 0 K`. -/
+theorem exists_norm_eq_infDist_zero {E : Type*} [NormedAddCommGroup E] (K : Set E)
+    (hK : IsCompact K) (hne : K.Nonempty) :
+    ∃ z ∈ K, ‖z‖ = Metric.infDist (0 : E) K := by
+  rcases hK.exists_infDist_eq_dist hne (0 : E) with ⟨z, hzK, hz⟩
+  refine ⟨z, hzK, ?_⟩
+  rw [hz, dist_zero_left]
+
+/-- Blueprint 90.2(c): the variational inequality for the nearest point to `0` in a
+closed (convex) set. -/
+theorem variational_inequality_nearest_point {E : Type*} [NormedAddCommGroup E]
+    [InnerProductSpace ℝ E] (K : Set E) (hKconv : Convex ℝ K) (z : E) (hz : z ∈ K)
+    (hzmin : ∀ u ∈ K, ‖z‖ ≤ ‖u‖) :
+    ∀ u ∈ K, 0 ≤ inner ℝ z (u - z) := by
+  intro u hu
+  -- For every t ∈ (0, 1], `z + t • (u - z) ∈ K` by convexity, so `‖z‖ ≤ ‖z + t • (u - z)‖`;
+  -- expanding the squared norms gives `0 ≤ 2⟪z, u - z⟫ + t ‖u - z‖²`.
+  have hstep (t : ℝ) (ht0 : 0 < t) (ht1 : t ≤ 1) :
+      0 ≤ 2 * inner ℝ z (u - z) + t * ‖u - z‖ ^ 2 := by
+    have ht : t ∈ Set.Icc (0 : ℝ) 1 := ⟨le_of_lt ht0, ht1⟩
+    have hmem : z + t • (u - z) ∈ K := Convex.add_smul_sub_mem hKconv hz hu ht
+    have hle : ‖z‖ ≤ ‖z + t • (u - z)‖ := hzmin (z + t • (u - z)) hmem
+    have hsq : ‖z‖ ^ 2 ≤ ‖z + t • (u - z)‖ ^ 2 :=
+      (sq_le_sq₀ (norm_nonneg z) (norm_nonneg (z + t • (u - z)))).mpr hle
+    rw [norm_add_sq_real, real_inner_smul_right, norm_smul_of_nonneg (le_of_lt ht0)] at hsq
+    have hmul : 0 ≤ t * (2 * inner ℝ z (u - z) + t * ‖u - z‖ ^ 2) := by
+      nlinarith
+    exact nonneg_of_mul_nonneg_right hmul ht0
+  -- Take the sequence t_k = 1 / (k + 1) → 0 and pass to the limit.
+  have hlim : Filter.Tendsto
+      (fun k : ℕ => 2 * inner ℝ z (u - z) + (1 / ((k : ℝ) + 1)) * ‖u - z‖ ^ 2)
+      Filter.atTop (nhds (2 * inner ℝ z (u - z))) := by
+    simpa using (tendsto_const_nhds.add
+      ((tendsto_one_div_add_atTop_nhds_zero_nat (𝕜 := ℝ)).mul_const (‖u - z‖ ^ 2)))
+  have hge : 0 ≤ 2 * inner ℝ z (u - z) := by
+    refine ge_of_tendsto hlim ?_
+    refine Filter.mem_of_superset (Filter.univ_mem : (Set.univ : Set ℕ) ∈ Filter.atTop) ?_
+    intro k hk
+    have hk' : (0 : ℝ) ≤ k := by positivity
+    exact hstep (1 / ((k : ℝ) + 1)) (by positivity)
+      ((div_le_one (by positivity : (0 : ℝ) < (k : ℝ) + 1)).mpr (by linarith))
+  exact nonneg_of_mul_nonneg_right hge (by positivity)
+
+/-- Blueprint 90.2(d): the mismatch set lies in the nonnegative orthant. -/
+theorem convexMismatchSet_subset_nonneg {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
+    (x : (i : Fin n) → Ω i) (A : Set ((i : Fin n) → Ω i)) :
+    convexMismatchSet x A ⊆ {v : EuclideanSpace ℝ (Fin n) | ∀ i, 0 ≤ v i} := by
+  unfold convexMismatchSet
+  apply convexHull_min
+  · -- every generator has {0,1}-valued coordinates, hence nonnegative coordinates
+    intro v hv
+    rcases hv with ⟨y, hy, rfl⟩
+    intro i
+    by_cases h : x i = y i <;> simp [h]
+  · -- the orthant is convex (direct check)
+    intro x hx y hy a b ha hb hab i
+    have hi : (a • x + b • y) i = a * x i + b * y i := by simp
+    rw [hi]
+    nlinarith [mul_nonneg ha (hx i), mul_nonneg hb (hy i)]
+
+/-- Blueprint 90.2: the nearest-point package for `K = convexMismatchSet x A`. -/
+theorem convexMismatchSet_nearest_point {n : ℕ} {Ω : Fin n → Type*} [∀ i, DecidableEq (Ω i)]
+    [∀ i, Fintype (Ω i)] (x : (i : Fin n) → Ω i) (A : Set ((i : Fin n) → Ω i)) (hA : A.Nonempty) :
+    ∃ z ∈ convexMismatchSet x A,
+      ‖z‖ = Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) (convexMismatchSet x A) ∧
+      (∀ u ∈ convexMismatchSet x A, 0 ≤ z ⬝ᵥ (u - z)) ∧ ∀ i, 0 ≤ z i := by
+  let K := convexMismatchSet x A
+  have hK : IsCompact K := by
+    simpa [K] using convexMismatchSet_isCompact (Ω := Ω) x A
+  have hne : K.Nonempty := by
+    rcases hA with ⟨y, hy⟩
+    refine ⟨mismatchVector x y, ?_⟩
+    dsimp [K, convexMismatchSet]
+    exact subset_convexHull ℝ (mismatchVector x '' A) ⟨y, hy, rfl⟩
+  have hKconv : Convex ℝ K := by
+    dsimp [K, convexMismatchSet]
+    exact convex_convexHull ℝ (mismatchVector x '' A)
+  rcases exists_norm_eq_infDist_zero K hK hne with ⟨z, hzK, hznorm⟩
+  have hzmin : ∀ u ∈ K, ‖z‖ ≤ ‖u‖ := by
+    intro u hu
+    have hle : Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) K ≤ ‖u‖ := by
+      calc
+        Metric.infDist (0 : EuclideanSpace ℝ (Fin n)) K ≤
+            dist (0 : EuclideanSpace ℝ (Fin n)) u := Metric.infDist_le_dist_of_mem hu
+        _ = ‖u‖ := by rw [dist_zero_left]
+    rw [hznorm]
+    exact hle
+  have hzv : ∀ u ∈ K, 0 ≤ inner ℝ z (u - z) :=
+    variational_inequality_nearest_point K hKconv z hzK hzmin
+  refine ⟨z, hzK, hznorm, ?_, ?_⟩
+  · -- variational inequality, converted from the inner product to the dot product
+    intro u hu
+    have h : 0 ≤ inner ℝ z (u - z) := hzv u hu
+    rw [real_inner_comm, EuclideanSpace.inner_eq_star_dotProduct] at h
+    simpa using h
+  · -- coordinatewise nonnegativity
+    exact convexMismatchSet_subset_nonneg x A hzK
 
 end ClassicalDualForm
