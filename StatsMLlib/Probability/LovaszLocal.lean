@@ -665,4 +665,32 @@ theorem lovaszLocalLemma_4pd (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i
     exact le_trans (hp i) (ENNReal.ofReal_le_ofReal hchain)
   exact lovaszLocalLemma_pos A hA hdg hx₀ hx₁ hLLL
 
+omit [Fintype ι] [DecidableEq ι] in
+/-- Conditioning on an independent event does nothing: if `s` and `t` are independent and `t` has
+nonzero finite measure, the conditional probability `μ[s | t]` equals `μ s`. -/
+lemma cond_eq_of_indepSet {s t : Set Ω} (hs : MeasurableSet s) (ht : MeasurableSet t)
+    (hst : IndepSet s t μ) (hμt₀ : μ t ≠ 0) (hμt : μ t ≠ ∞) : μ[s | t] = μ s := by
+  rw [cond_apply ht, Set.inter_comm, (indepSet_iff_measure_inter_eq_mul hs ht (μ := μ)).mp hst,
+    mul_comm (μ s) (μ t), ← mul_assoc, ENNReal.inv_mul_cancel hμt₀ hμt, one_mul]
+
+omit [Fintype ι] [DecidableEq ι] in
+/-- Complement-of-the-event identity: `μ[tᶜ | s] = 1 - μ[t | s]` (the tsub is exact since
+`μ[t | s] ≤ 1`, see `cond_le_one`). The `ht : MeasurableSet t` hypothesis is needed — the
+identity is false without it. -/
+lemma cond_compl_eq_one_sub {s t : Set Ω} (hms : MeasurableSet s) (ht : MeasurableSet t)
+    (hμs₀ : μ s ≠ 0) : μ[tᶜ | s] = 1 - μ[t | s] := by
+  have hsum : μ[tᶜ | s] + μ[t | s] = 1 := by
+    rw [cond_apply hms, cond_apply hms]
+    rw [← mul_add, ← Set.sdiff_eq, add_comm, measure_inter_add_sdiff s ht]
+    exact ENNReal.inv_mul_cancel hμs₀ (measure_ne_top μ s)
+  exact (ENNReal.sub_eq_of_eq_add' ENNReal.one_ne_top hsum.symm).symm
+
+omit [Fintype ι] [DecidableEq ι] in
+/-- Conditional probabilities of a probability measure are at most one. -/
+lemma cond_le_one {s t : Set Ω} (hms : MeasurableSet s) (hμs₀ : μ s ≠ 0) :
+    μ[t | s] ≤ 1 := by
+  rw [cond_apply hms, ← ENNReal.inv_mul_cancel hμs₀ (measure_ne_top μ s)]
+  exact (ENNReal.mul_le_mul_iff_right (ENNReal.inv_ne_zero.mpr (measure_ne_top μ s))
+    (ENNReal.inv_ne_top.mpr hμs₀)).2 (measure_mono Set.inter_subset_left)
+
 end LovaszLocal
