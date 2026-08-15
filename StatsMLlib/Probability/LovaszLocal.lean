@@ -693,4 +693,41 @@ lemma cond_le_one {s t : Set Ω} (hms : MeasurableSet s) (hμs₀ : μ s ≠ 0) 
   exact (ENNReal.mul_le_mul_iff_right (ENNReal.inv_ne_zero.mpr (measure_ne_top μ s))
     (ENNReal.inv_ne_top.mpr hμs₀)).2 (measure_mono Set.inter_subset_left)
 
+omit [DecidableEq ι] in
+/-- Positivity of the bad-event set: under the LLL hypotheses, `bset A S` has positive measure
+for every finite `S`. This is the well-definedness fact behind conditioning on `bset A S` (its
+proof is exactly the `lovaszLocalLemma_pos` pattern, specialized from `univ` to `S`). -/
+theorem lovaszLocalLemma_bset_pos (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i))
+    {G : SimpleGraph ι} [DecidableRel G.Adj] (hdg : IsDependencyGraph (μ := μ) G A)
+    {x : ι → ℝ} (hx₀ : ∀ i, 0 ≤ x i) (hx₁ : ∀ i, x i < 1)
+    (hLLL : ∀ i, μ (A i) ≤ ENNReal.ofReal (x i * ∏ j ∈ G.neighborFinset i, (1 - x j)))
+    (S : Finset ι) : 0 < μ (bset A S) := by
+  have hprod : 0 < ∏ j ∈ S, (1 - x j) :=
+    Finset.prod_pos (fun j _ => sub_pos.mpr (hx₁ j))
+  have hofReal : 0 < ENNReal.ofReal (∏ j ∈ S, (1 - x j)) := ENNReal.ofReal_pos.mpr hprod
+  exact lt_of_lt_of_le hofReal ((lll_prob_bset A hA hdg hx₀ hx₁ hLLL S).1)
+
+omit [DecidableEq ι] in
+/-- Conditional form of the key lemma: under the LLL hypotheses, for every finite `S` and every
+`i ∉ S`, the conditional probability of `A i` given `bset A S` is at most `x i`. -/
+theorem lovaszLocalLemma_cond (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i))
+    {G : SimpleGraph ι} [DecidableRel G.Adj] (hdg : IsDependencyGraph (μ := μ) G A)
+    {x : ι → ℝ} (hx₀ : ∀ i, 0 ≤ x i) (hx₁ : ∀ i, x i < 1)
+    (hLLL : ∀ i, μ (A i) ≤ ENNReal.ofReal (x i * ∏ j ∈ G.neighborFinset i, (1 - x j)))
+    {S : Finset ι} {i : ι} (hi : i ∉ S) :
+    μ[A i | bset A S] ≤ ENNReal.ofReal (x i) := by
+  have hμS₀ : 0 < μ (bset A S) := lovaszLocalLemma_bset_pos A hA hdg hx₀ hx₁ hLLL S
+  have hP2 : μ (A i ∩ bset A S) ≤ ENNReal.ofReal (x i) * μ (bset A S) :=
+    (lll_prob_bset A hA hdg hx₀ hx₁ hLLL S).2 i hi
+  calc
+    μ[A i | bset A S] = (μ (bset A S))⁻¹ * μ (bset A S ∩ A i) := by
+        rw [cond_apply (measurableSet_bset A hA S)]
+    _ = (μ (bset A S))⁻¹ * μ (A i ∩ bset A S) := by
+        rw [Set.inter_comm]
+    _ ≤ (μ (bset A S))⁻¹ * (ENNReal.ofReal (x i) * μ (bset A S)) := by
+        exact mul_le_mul_right hP2 (μ (bset A S))⁻¹
+    _ = ENNReal.ofReal (x i) := by
+        rw [mul_comm (ENNReal.ofReal (x i)) (μ (bset A S)), ← mul_assoc,
+          ENNReal.inv_mul_cancel (ne_of_gt hμS₀) (measure_ne_top μ (bset A S)), one_mul]
+
 end LovaszLocal
