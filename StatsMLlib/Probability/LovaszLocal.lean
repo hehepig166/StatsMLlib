@@ -3,6 +3,7 @@ Copyright (c) 2026 Zhu Zekai. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Zhu Zekai
 -/
+import Mathlib.Analysis.Complex.Exponential
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Combinatorics.SimpleGraph.Finite
 import Mathlib.MeasureTheory.Measure.Typeclasses.Probability
@@ -518,5 +519,83 @@ theorem lovaszLocalLemma_symmetric_sharp (A : ι → Set Ω) (hA : ∀ i, Measur
             rfl
     exact le_trans (hp i) (ENNReal.ofReal_le_ofReal hchain)
   exact lovaszLocalLemma_pos A hA hdg hx₀ hx₁ hLLL
+
+omit [DecidableEq ι] in
+/-- The classical symmetric Lovász local lemma: with `e·p·(d+1) ≤ 1`, some outcome
+avoids all bad events. -/
+theorem lovaszLocalLemma_symmetric (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i))
+    {G : SimpleGraph ι} [DecidableRel G.Adj] (hdg : IsDependencyGraph (μ := μ) G A)
+    {p : ℝ} (hp : ∀ i, μ (A i) ≤ ENNReal.ofReal p) {d : ℕ}
+    (hd : ∀ i, G.degree i ≤ d) (hcond : Real.exp 1 * p * ((d : ℝ) + 1) ≤ 1) :
+    0 < μ (⋂ i, (A i)ᶜ) := by
+  by_cases hd1 : 1 ≤ d
+  · have hdposℝ : 0 < (d : ℝ) := Nat.cast_pos.mpr (Nat.succ_le_iff.mp hd1)
+    have hdnz : (d : ℝ) ≠ 0 := ne_of_gt hdposℝ
+    have hdpos1 : 0 < (d : ℝ) + 1 := by exact_mod_cast Nat.succ_pos d
+    have hdnz1 : ((d : ℝ) + 1) ≠ 0 := ne_of_gt hdpos1
+    have hp1 : p ≤ 1 / (Real.exp 1 * ((d : ℝ) + 1)) :=
+      (le_div_iff₀ (mul_pos (Real.exp_pos 1) hdpos1)).mpr
+        (by simpa [mul_assoc, mul_comm, mul_left_comm] using hcond)
+    have hfrac : (d : ℝ) / ((d : ℝ) + 1) = (1 + (d : ℝ)⁻¹)⁻¹ := by
+      field_simp [hdnz]
+    have hpos1 : 0 < 1 + (d : ℝ)⁻¹ := by positivity
+    have hpow : (1 + (d : ℝ)⁻¹) ^ d ≤ Real.exp 1 :=
+      Real.one_add_inv_pow_le_exp (n := d)
+    have h2b : 1 / Real.exp 1 ≤ ((d : ℝ) / ((d : ℝ) + 1)) ^ d := by
+      calc
+        1 / Real.exp 1 ≤ 1 / (1 + (d : ℝ)⁻¹) ^ d :=
+          one_div_le_one_div_of_le (pow_pos hpos1 d) hpow
+        _ = ((1 + (d : ℝ)⁻¹)⁻¹) ^ d := by
+          rw [inv_pow]
+          simp
+        _ = ((d : ℝ) / ((d : ℝ) + 1)) ^ d := by
+          rw [← hfrac]
+    have h2 : 1 / (Real.exp 1 * ((d : ℝ) + 1)) ≤
+        (d : ℝ) ^ d / ((d : ℝ) + 1) ^ (d + 1) := by
+      calc
+        1 / (Real.exp 1 * ((d : ℝ) + 1)) = (1 / ((d : ℝ) + 1)) * (1 / Real.exp 1) := by
+          rw [one_div_mul_one_div]
+          ring
+        _ ≤ (1 / ((d : ℝ) + 1)) * ((d : ℝ) / ((d : ℝ) + 1)) ^ d :=
+          mul_le_mul_of_nonneg_left h2b (div_nonneg zero_le_one (le_of_lt hdpos1))
+        _ = (d : ℝ) ^ d / ((d : ℝ) + 1) ^ (d + 1) := by
+          rw [div_pow]
+          field_simp [hdnz1, pow_ne_zero d hdnz1, pow_ne_zero (d + 1) hdnz1]
+          ring
+    have hp_frac : p ≤ (d : ℝ) ^ d / ((d : ℝ) + 1) ^ (d + 1) := le_trans hp1 h2
+    have hcond' : ((d : ℝ) + 1) ^ (d + 1) * p ≤ (d : ℝ) ^ d := by
+      simpa [mul_comm] using (le_div_iff₀ (pow_pos hdpos1 (d + 1))).mp hp_frac
+    exact lovaszLocalLemma_symmetric_sharp A hA hdg hp hd hd1 hcond'
+  · have hd0 : d = 0 := by omega
+    subst d
+    have hp1 : p ≤ 1 / Real.exp 1 :=
+      (le_div_iff₀ (Real.exp_pos 1)).mpr
+        (by simpa [mul_assoc, mul_comm, mul_left_comm] using hcond)
+    have h12 : 1 / Real.exp 1 ≤ (1 : ℝ) / 2 := by
+      refine one_div_le_one_div_of_le (by norm_num) ?_
+      linarith [Real.add_one_le_exp (1 : ℝ)]
+    have hp12 : p ≤ (1 : ℝ) / 2 := le_trans hp1 h12
+    let x : ι → ℝ := fun _ => (1 : ℝ) / 2
+    have hx₀ : ∀ i, 0 ≤ x i := by
+      intro i
+      dsimp [x]
+      norm_num
+    have hx₁ : ∀ i, x i < 1 := by
+      intro i
+      dsimp [x]
+      norm_num
+    have hLLL : ∀ i,
+        μ (A i) ≤ ENNReal.ofReal (x i * ∏ j ∈ G.neighborFinset i, (1 - x j)) := by
+      intro i
+      have hdeg0 : G.degree i = 0 := Nat.eq_zero_of_le_zero (hd i)
+      have hiso : G.IsIsolated i := (SimpleGraph.degree_eq_zero G i).mp hdeg0
+      have hchain : p ≤ x i * ∏ j ∈ G.neighborFinset i, (1 - x j) := by
+        calc
+          p ≤ (1 : ℝ) / 2 := hp12
+          _ = x i * ∏ j ∈ G.neighborFinset i, (1 - x j) := by
+            dsimp [x]
+            simp [hiso.neighborFinset_eq_empty]
+      exact le_trans (hp i) (ENNReal.ofReal_le_ofReal hchain)
+    exact lovaszLocalLemma_pos A hA hdg hx₀ hx₁ hLLL
 
 end LovaszLocal
