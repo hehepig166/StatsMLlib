@@ -27,6 +27,10 @@ all still available, carrying the picked event as a certificate.
   `pick`/`hpick`, advance the row counts of exactly its variables by one (the certificate
   supplies the `Fin` bound), and return the new state with the picked event; otherwise
   freeze.
+* `run`: the truncated run of the resampling algorithm — entry `t : Fin (N + 1)` is the
+  pair (counts *before* step `t`, event of step `t` as the certificate-carrying `Option`),
+  built by `Fin.induction`; once the option is `none` the recursion freezes.
+* `count`: the row counts before step `t` — the state component of `run ω t`.
 
 ## Main results
 
@@ -34,6 +38,8 @@ all still available, carrying the picked event as a certificate.
   variable of `e` advanced by exactly one.
 * `step_fst_eq_of_not_mem`: variables outside `vbl e` keep their row counts.
 * `step_fst_eq_of_none`: when no event is available the state freezes.
+* `run_count_le`: the rows-never-run-out invariant — after `t` steps each variable has
+  consumed at most `t` rows, so the availability guard never bites before `N` steps.
 
 ## References
 
@@ -140,5 +146,71 @@ theorem step_fst_eq_of_none {ω : ΩN N Ω} {c : State N}
   · rfl
 
 end Step
+
+section Run
+
+variable {ι : Type u}
+variable {κ : Type u} [Fintype κ]
+variable {Ω : κ → Type v} [∀ j, MeasurableSpace (Ω j)]
+variable {N : ℕ}
+variable (vbl : ι → Finset κ)
+variable (A : ι → Set (Π j, Ω j))
+variable (pick : {S : Set ι // S.Nonempty} → ι)
+variable (hpick : ∀ S, pick S ∈ S.1)
+
+-- No declaration in this section needs `[Fintype κ]` or `[∀ j, MeasurableSpace (Ω j)]`,
+-- so omit them for clean signatures (matching `section Step`).
+omit [Fintype κ]
+omit [∀ j, MeasurableSpace (Ω j)]
+
+/-- The truncated run: entry `t` is the pair (counts *before* step `t`, event of step `t`),
+carried as the dependent Sigma `Σ c, Option (Payload vbl A ω c)` because `Payload` is
+indexed by the state `c`. Once the option is `none` the recursion freezes (the `match`
+keeps the same `c`) — exactly "the algorithm stops". `Fin.induction` over `Fin (N + 1)`;
+`classical` supplies the dite decidability (the section carries no `[DecidableEq κ]`). -/
+noncomputable def run (ω : ΩN N Ω) :
+    Fin (N + 1) → Σ c : State (κ := κ) N, Option (Payload vbl A ω c) := by
+  classical
+  exact Fin.induction
+    (⟨fun _ => 0, (step vbl A pick hpick ω (fun _ => 0)).2⟩)
+    (fun _ (rec : Σ c : State (κ := κ) N, Option (Payload vbl A ω c)) =>
+      let c := rec.1
+      let c' := match rec.2 with
+        | none => c
+        | some e => fun j => if hj : j ∈ vbl e.1 then
+            ⟨(c j : ℕ) + 1, Nat.succ_lt_succ (e.2.2 j hj)⟩
+          else c j
+      ⟨c', (step vbl A pick hpick ω c').2⟩)
+
+/-- The row counts before step `t`: the state component of `run ω t`. -/
+noncomputable def count (ω : ΩN N Ω) (t : Fin (N + 1)) : State (κ := κ) N :=
+  (run vbl A pick hpick ω t).1
+
+/-- The rows-never-run-out invariant: after `t` steps each variable has consumed at most
+`t` rows, so at any time `t < N` every violated event is available and the availability
+guard of `step` never bites before `N` steps. -/
+theorem run_count_le (ω : ΩN N Ω) (t : Fin (N + 1)) (j : κ) :
+    ((count vbl A pick hpick ω t) j : ℕ) ≤ t.val := by
+  classical
+  induction t using Fin.induction with
+  | zero => simp [count, run]
+  | succ i ih =>
+      rcases h : (run vbl A pick hpick ω i.castSucc).2 with _ | ⟨e, he⟩
+      · simp [count, run] at h ⊢
+        rw [h]
+        simp
+        simp [count] at ih
+        exact Nat.le_trans ih (by simp)
+      · simp [count, run] at h ⊢
+        rw [h]
+        by_cases hj : j ∈ vbl e
+        · simp [hj]
+          simp [count] at ih
+          exact ih
+        · simp [hj]
+          simp [count] at ih
+          exact Nat.le_trans ih (by simp)
+
+end Run
 
 end MoserTardos
