@@ -463,4 +463,60 @@ theorem lovaszLocalLemma_exists (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (
   refine ⟨ω, ?_⟩
   simpa using hω
 
+omit [DecidableEq ι] in
+/-- The sharp symmetric Lovász local lemma without `e` (gpt-notes §5.1): if every bad event has
+probability at most `p`, every vertex of the dependency graph has degree at most `d ≥ 1`, and `p`
+satisfies the sharp smallness condition `(d+1)^(d+1) · p ≤ d^d`, then some outcome avoids all bad
+events: `0 < μ (⋂ i, (A i)ᶜ)`. -/
+theorem lovaszLocalLemma_symmetric_sharp (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i))
+    {G : SimpleGraph ι} [DecidableRel G.Adj] (hdg : IsDependencyGraph (μ := μ) G A)
+    {p : ℝ} (hp : ∀ i, μ (A i) ≤ ENNReal.ofReal p) {d : ℕ}
+    (hd : ∀ i, G.degree i ≤ d) (hd₁ : 1 ≤ d)
+    (hcond : ((d : ℝ) + 1) ^ (d + 1) * p ≤ (d : ℝ) ^ d) :
+    0 < μ (⋂ i, (A i)ᶜ) := by
+  let x : ι → ℝ := fun _ => 1 / ((d : ℝ) + 1)
+  have hdpos : 0 < (d : ℝ) + 1 := by exact_mod_cast Nat.succ_pos d
+  have hdnz : ((d : ℝ) + 1) ≠ 0 := ne_of_gt hdpos
+  have hx₀ : ∀ i, 0 ≤ x i := by
+    intro i
+    change 0 ≤ 1 / ((d : ℝ) + 1)
+    exact div_nonneg zero_le_one (le_of_lt hdpos)
+  have hx₁ : ∀ i, x i < 1 := by
+    intro i
+    have hd₁ℝ : (1 : ℝ) ≤ (d : ℝ) := by exact_mod_cast hd₁
+    change 1 / ((d : ℝ) + 1) < 1
+    exact (div_lt_one hdpos).2 (by linarith)
+  have hLLL : ∀ i,
+      μ (A i) ≤ ENNReal.ofReal (x i * ∏ j ∈ G.neighborFinset i, (1 - x j)) := by
+    intro i
+    have hstep1 : p ≤ (d : ℝ) ^ d / ((d : ℝ) + 1) ^ (d + 1) :=
+      (le_div_iff₀ (pow_pos hdpos (d + 1))).mpr (by simpa [mul_comm] using hcond)
+    have hstep2 : (d : ℝ) ^ d / ((d : ℝ) + 1) ^ (d + 1) =
+        (1 / ((d : ℝ) + 1)) * ((d : ℝ) / ((d : ℝ) + 1)) ^ d := by
+      rw [div_pow]
+      field_simp [hdnz, pow_ne_zero d hdnz, pow_ne_zero (d + 1) hdnz]
+      ring
+    have hpow : ((d : ℝ) / ((d : ℝ) + 1)) ^ d ≤
+        ((d : ℝ) / ((d : ℝ) + 1)) ^ G.degree i := by
+      refine pow_le_pow_of_le_one ?_ ?_ (hd i)
+      · exact div_nonneg (Nat.cast_nonneg d) (le_of_lt hdpos)
+      · exact (div_le_one hdpos).2 (by linarith)
+    have hchain : p ≤ x i * ∏ j ∈ G.neighborFinset i, (1 - x j) := by
+      calc
+        p ≤ (d : ℝ) ^ d / ((d : ℝ) + 1) ^ (d + 1) := hstep1
+        _ = (1 / ((d : ℝ) + 1)) * ((d : ℝ) / ((d : ℝ) + 1)) ^ d := hstep2
+        _ ≤ (1 / ((d : ℝ) + 1)) * ((d : ℝ) / ((d : ℝ) + 1)) ^ G.degree i :=
+            mul_le_mul_of_nonneg_left hpow (hx₀ i)
+        _ = x i * ∏ j ∈ G.neighborFinset i, (1 - x j) := by
+            change (1 / ((d : ℝ) + 1)) * ((d : ℝ) / ((d : ℝ) + 1)) ^ G.degree i =
+              (1 / ((d : ℝ) + 1)) * ∏ j ∈ G.neighborFinset i, (1 - 1 / ((d : ℝ) + 1))
+            have hfactor : 1 - 1 / ((d : ℝ) + 1) = (d : ℝ) / ((d : ℝ) + 1) := by
+              field_simp [hdnz]
+              ring
+            simp_rw [hfactor]
+            rw [Finset.prod_const]
+            rfl
+    exact le_trans (hp i) (ENNReal.ofReal_le_ofReal hchain)
+  exact lovaszLocalLemma_pos A hA hdg hx₀ hx₁ hLLL
+
 end LovaszLocal
