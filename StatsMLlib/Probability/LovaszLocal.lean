@@ -598,4 +598,71 @@ theorem lovaszLocalLemma_symmetric (A : ι → Set Ω) (hA : ∀ i, MeasurableSe
       exact le_trans (hp i) (ENNReal.ofReal_le_ofReal hchain)
     exact lovaszLocalLemma_pos A hA hdg hx₀ hx₁ hLLL
 
+omit [DecidableEq ι] in
+/-- The `4pd` criterion for the symmetric Lovász local lemma: if every bad event has
+probability at most `p` and every vertex of the dependency graph has degree at most
+`d ≥ 1`, with `4·p·d ≤ 1`, then some outcome avoids all bad events:
+`0 < μ (⋂ i, (A i)ᶜ)`. -/
+theorem lovaszLocalLemma_4pd (A : ι → Set Ω) (hA : ∀ i, MeasurableSet (A i))
+    {G : SimpleGraph ι} [DecidableRel G.Adj] (hdg : IsDependencyGraph (μ := μ) G A)
+    {p : ℝ} (hp : ∀ i, μ (A i) ≤ ENNReal.ofReal p) {d : ℕ}
+    (hd : ∀ i, G.degree i ≤ d) (hd₀ : 1 ≤ d) (hcond : 4 * p * (d : ℝ) ≤ 1) :
+    0 < μ (⋂ i, (A i)ᶜ) := by
+  let x : ι → ℝ := fun _ => 1 / (2 * (d : ℝ))
+  have hdℝ : (1 : ℝ) ≤ (d : ℝ) := by exact_mod_cast hd₀
+  have hdpos : 0 < (d : ℝ) := Nat.cast_pos.mpr (Nat.succ_le_iff.mp hd₀)
+  have hdnz : (d : ℝ) ≠ 0 := ne_of_gt hdpos
+  have h2dpos : 0 < 2 * (d : ℝ) := by positivity
+  have h4dpos : 0 < 4 * (d : ℝ) := by positivity
+  have hx₀ : ∀ i, 0 ≤ x i := by
+    intro i
+    change 0 ≤ 1 / (2 * (d : ℝ))
+    exact div_nonneg zero_le_one (le_of_lt h2dpos)
+  have hx₁ : ∀ i, x i < 1 := by
+    intro i
+    change 1 / (2 * (d : ℝ)) < 1
+    exact (div_lt_one h2dpos).2 (by linarith)
+  have hLLL : ∀ i,
+      μ (A i) ≤ ENNReal.ofReal (x i * ∏ j ∈ G.neighborFinset i, (1 - x j)) := by
+    intro i
+    -- Bernoulli: `1/2 ≤ (1 - 1/(2d))^d` via `one_add_mul_le_pow` at `a = -1/(2d)`.
+    have h12d : 1 / (2 * (d : ℝ)) ≤ (2 : ℝ) :=
+      (div_le_iff₀ h2dpos).mpr (by linarith)
+    have hbernoulli : 1 + (d : ℝ) * (-(1 / (2 * (d : ℝ)))) ≤
+        (1 + (-(1 / (2 * (d : ℝ))))) ^ d := one_add_mul_le_pow (by linarith) d
+    have hb : (1 : ℝ) / 2 ≤ (1 - 1 / (2 * (d : ℝ))) ^ d := by
+      have hb' : 1 + (d : ℝ) * (-(1 / (2 * (d : ℝ)))) = (1 : ℝ) / 2 := by
+        field_simp [hdnz]
+        ring
+      have hb'' : 1 + (-(1 / (2 * (d : ℝ)))) = 1 - 1 / (2 * (d : ℝ)) := by
+        ring
+      rwa [hb', hb''] at hbernoulli
+    -- degree monotonicity
+    have hpow : (1 - 1 / (2 * (d : ℝ))) ^ d ≤
+        (1 - 1 / (2 * (d : ℝ))) ^ G.degree i := by
+      refine pow_le_pow_of_le_one ?_ ?_ (hd i)
+      · exact sub_nonneg.mpr ((div_le_one h2dpos).2 (by linarith))
+      · linarith [div_nonneg zero_le_one (le_of_lt h2dpos)]
+    have hdeg : (1 : ℝ) / 2 ≤ (1 - 1 / (2 * (d : ℝ))) ^ G.degree i :=
+      le_trans hb hpow
+    -- `p ≤ 1/(4d)`
+    have hpfrac : p ≤ 1 / (4 * (d : ℝ)) :=
+      (le_div_iff₀ h4dpos).mpr (by simpa [mul_assoc, mul_comm, mul_left_comm] using hcond)
+    have hfrac : 1 / (4 * (d : ℝ)) = (1 / (2 * (d : ℝ))) * ((1 : ℝ) / 2) := by
+      field_simp [hdnz]
+      ring
+    have hchain : p ≤ x i * ∏ j ∈ G.neighborFinset i, (1 - x j) := by
+      calc
+        p ≤ 1 / (4 * (d : ℝ)) := hpfrac
+        _ = (1 / (2 * (d : ℝ))) * ((1 : ℝ) / 2) := hfrac
+        _ ≤ (1 / (2 * (d : ℝ))) * (1 - 1 / (2 * (d : ℝ))) ^ G.degree i :=
+            mul_le_mul_of_nonneg_left hdeg (hx₀ i)
+        _ = x i * ∏ j ∈ G.neighborFinset i, (1 - x j) := by
+            change (1 / (2 * (d : ℝ))) * (1 - 1 / (2 * (d : ℝ))) ^ G.degree i =
+              (1 / (2 * (d : ℝ))) * ∏ j ∈ G.neighborFinset i, (1 - 1 / (2 * (d : ℝ)))
+            rw [Finset.prod_const]
+            rfl
+    exact le_trans (hp i) (ENNReal.ofReal_le_ofReal hchain)
+  exact lovaszLocalLemma_pos A hA hdg hx₀ hx₁ hLLL
+
 end LovaszLocal
