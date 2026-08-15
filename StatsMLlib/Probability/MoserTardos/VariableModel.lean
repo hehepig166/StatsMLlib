@@ -25,6 +25,9 @@ row `s`, so an execution of up to `N` steps can reach row `N`).
 * `μN N μ`: the law of the table — the product measure over the pairs `(j, r)`, where the
   coordinate `(j, r)` has law `μ j`.
 * `μπ μ`: the joint law on `Π j, Ω j` — the product measure over the variables.
+* `DeterminedBy A S`: event `A` is determined by the variables in the finset `S` —
+  membership depends only on the restriction `fun j => σ j` to `S`, through a predicate `f`
+  on `Π j : S, Ω j`.
 * `overlapGraph vbl`: the variable-overlap dependency graph on the variables `ι` — two
   variables are adjacent when they are distinct and their variable sets overlap
   (`Adj i j := i ≠ j ∧ (vbl i ∩ vbl j).Nonempty`), loopless by the `i ≠ j` guard.
@@ -94,6 +97,11 @@ noncomputable def μπ (μ : ∀ j, Measure (Ω j)) : Measure (Π j, Ω j) := Me
 instance μπ.instIsProbabilityMeasure : IsProbabilityMeasure (μπ μ) := by
   dsimp [μπ]
   infer_instance
+
+/-- `A` is determined by the variables in `S`: membership depends only on the coordinates
+in `S`. -/
+def DeterminedBy (A : Set (Π j, Ω j)) (S : Finset κ) : Prop :=
+  ∃ f : (Π j : S, Ω j) → Prop, ∀ σ, σ ∈ A ↔ f fun j => σ j
 
 section OverlapGraph
 
