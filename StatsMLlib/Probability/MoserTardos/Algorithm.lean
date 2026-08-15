@@ -13,7 +13,8 @@ algorithm: the state counts how many rows each variable has consumed, `assign` r
 table at the current rows, and `step` resamples one violated event whose variable rows are
 all still available, carrying the picked event as a certificate. It also defines the
 truncated run (`run`/`count`) and the stopping time `R` at which the run first has no
-violated event.
+violated event, together with the padded execution log (`log`/`countLog`): the event
+resampled at each integer time before `R`, and `none` at and after `R`.
 
 ## Main definitions
 
@@ -39,6 +40,10 @@ violated event.
   state before step `t` — the ℕ-typed ∃-`ht` predicate `R`'s `Nat.find` searches over.
 * `R`: the stopping time — the least `t ≤ N` with no violated event, or `N` if the run
   stays violated through step `N`.
+* `log`: the padded execution log — the event resampled at (integer) time `t`, or `none`
+  once the run has reached the stopping time (the pinned `if t < R` form; see the
+  declaration docstring).
+* `countLog`: the number of times a log resampled event `i` — `#{t < N : Λ ω t = some i}`.
 
 ## Main results
 
@@ -53,6 +58,11 @@ violated event.
   finite boolean combination `∀ i, assign ω (count ω t) ∉ A i`.
 * `R_lt_N_iff`: `R < N` holds exactly when some proper time `t : Fin N` already has no
   violated event.
+* `run_snd_eq_step`: the run's option at `t` is the step at the run's state before `t`.
+* `run_snd_eq_some_of_Avail_ne`: an available event makes the run's option `some`.
+* `run_step_of_lt_R`: before the stopping time the run takes a genuine step.
+* `log_eq_none_of_R_le`: the log is `none` at and after the stopping time.
+* `log_ne_none_iff_lt_R`: `log ω t ≠ none` exactly before the stopping time.
 
 ## References
 
@@ -302,5 +312,107 @@ theorem R_lt_N_iff (ω : ΩN N Ω) :
       exact h ⟨t.val, hnv⟩
 
 end Stopping
+
+section Log
+
+variable {ι : Type u}
+variable {κ : Type u} [Fintype κ]
+variable {Ω : κ → Type v} [∀ j, MeasurableSpace (Ω j)]
+variable {N : ℕ}
+variable (vbl : ι → Finset κ)
+variable (A : ι → Set (Π j, Ω j))
+variable (pick : {S : Set ι // S.Nonempty} → ι)
+variable (hpick : ∀ S, pick S ∈ S.1)
+
+-- No declaration in this section needs `[Fintype κ]` or `[∀ j, MeasurableSpace (Ω j)]`,
+-- so omit them for clean signatures (matching `section Stopping`).
+omit [Fintype κ]
+omit [∀ j, MeasurableSpace (Ω j)]
+
+/-- The defeq glue: the run's option at `t` is the step at the run's state before `t`.
+Not `rfl` for a variable `t` (the `Fin.induction` match is stuck), but each case is `rfl`
+after unfolding: `induction t using Fin.induction` + `simp [count, run]`. NOT `@[simp]`
+(do not unfold `run`/`step` in the default simplifier). -/
+theorem run_snd_eq_step (ω : ΩN N Ω) (t : Fin (N + 1)) :
+    (run vbl A pick hpick ω t).2 =
+      (step vbl A pick hpick ω (count vbl A pick hpick ω t)).2 := by
+  induction t using Fin.induction <;> simp [count, run]
+
+/-- An available event makes the run's option `some`. -/
+theorem run_snd_eq_some_of_Avail_ne (ω : ΩN N Ω) {t : Fin (N + 1)} {i : ι}
+    (hi : i ∈ Avail vbl A ω (count vbl A pick hpick ω t)) :
+    ∃ e, (run vbl A pick hpick ω t).2 = some e := by
+  let hne : (Avail vbl A ω (count vbl A pick hpick ω t)).Nonempty := ⟨i, hi⟩
+  refine ⟨⟨pick ⟨Avail vbl A ω (count vbl A pick hpick ω t), hne⟩,
+      hpick ⟨Avail vbl A ω (count vbl A pick hpick ω t), hne⟩⟩, ?_⟩
+  rw [run_snd_eq_step vbl A pick hpick]
+  unfold step
+  rw [dif_pos hne]
+  rfl
+
+/-- The genuine-step lemma: before the stopping time, the run's option is `some`
+(the inline `Fin` proof term is the derived `t < N + 1`). -/
+theorem run_step_of_lt_R (ω : ΩN N Ω) {t : ℕ} (ht : t < R vbl A pick hpick ω) :
+    ∃ e, (run vbl A pick hpick ω ⟨t, Nat.lt_of_lt_of_le ht
+      (Nat.le_trans (R_le vbl A pick hpick ω) (Nat.le_succ N))⟩).2 = some e := by
+  classical
+  have ht' : t < N + 1 := Nat.lt_of_lt_of_le ht
+    (Nat.le_trans (R_le vbl A pick hpick ω) (Nat.le_succ N))
+  have hnv' : ¬ NoViolation vbl A pick hpick ω t := by
+    unfold R at ht
+    split_ifs at ht with h
+    · exact Nat.find_min h ht
+    · intro hn
+      exact h ⟨t, hn⟩
+  have hi' : ∃ i, assign ω (count vbl A pick hpick ω ⟨t, ht'⟩) ∈ A i := by
+    unfold NoViolation at hnv'
+    push Not at hnv'
+    exact hnv' ht'
+  have htN : t < N := Nat.lt_of_lt_of_le ht (R_le vbl A pick hpick ω)
+  rcases hi' with ⟨i, hi⟩
+  have hAvail : ∀ j ∈ vbl i, ((count vbl A pick hpick ω ⟨t, ht'⟩) j : ℕ) < N := by
+    intro j hj
+    exact Nat.lt_of_le_of_lt (run_count_le vbl A pick hpick ω ⟨t, ht'⟩ j) htN
+  exact run_snd_eq_some_of_Avail_ne vbl A pick hpick ω ⟨hi, hAvail⟩
+
+/-- The padded execution log: the event resampled at (integer) time `t`, or `none` once
+the run has reached the stopping time. The `if t < R` form is load-bearing (NOT the
+"read the run's option" form): at `t = R = N` in the fallback branch the run's option
+can still be `some`, so the option-reading log would break `log_eq_none_of_R_le`. The
+`Classical.choose` makes the `t < R` branch syntactically `some _`, so the pad lemmas
+are one `rw` each. -/
+noncomputable def log (ω : ΩN N Ω) (t : ℕ) : Option ι := by
+  classical
+  exact
+    if h : t < R vbl A pick hpick ω then
+      some ((Classical.choose (run_step_of_lt_R vbl A pick hpick ω h)).1)
+    else none
+
+/-- The log is `none` at and after the stopping time: `unfold log;
+rw [dif_neg (Nat.not_lt_of_le ht)]`. -/
+theorem log_eq_none_of_R_le (ω : ΩN N Ω) {t : ℕ} (ht : R vbl A pick hpick ω ≤ t) :
+    log vbl A pick hpick ω t = none := by
+  unfold log
+  rw [dif_neg (Nat.not_lt_of_le ht)]
+
+/-- The counting glue for 60.1/60.3: `log ω t ≠ none` exactly before the stopping time.
+NOT `@[simp]` (deliberate — 60.1 rewrites explicitly). -/
+theorem log_ne_none_iff_lt_R (ω : ΩN N Ω) {t : ℕ} :
+    log vbl A pick hpick ω t ≠ none ↔ t < R vbl A pick hpick ω := by
+  constructor
+  · intro hne
+    by_contra hlt
+    exact hne (log_eq_none_of_R_le vbl A pick hpick ω (Nat.le_of_not_gt hlt))
+  · intro ht
+    unfold log
+    rw [dif_pos ht]
+    exact Option.some_ne_none _
+
+/-- The number of times event `i` was resampled by the log `Λ`: survey B §1.1-exact.
+The `[DecidableEq ι]` is an explicit binder (the sections carry none). -/
+def countLog [DecidableEq ι] (Λ : ΩN N Ω → ℕ → Option ι) (ω : ΩN N Ω) (i : ι) : ℕ :=
+  ((Finset.range N).filter fun t => Λ ω t = some i).card
+
+end Log
 
 end MoserTardos
