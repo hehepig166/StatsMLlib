@@ -11,7 +11,9 @@ import StatsMLlib.Probability.MoserTardos.VariableModel
 This file defines the one-step transition of the truncated Moser–Tardos resampling
 algorithm: the state counts how many rows each variable has consumed, `assign` reads the
 table at the current rows, and `step` resamples one violated event whose variable rows are
-all still available, carrying the picked event as a certificate.
+all still available, carrying the picked event as a certificate. It also defines the
+truncated run (`run`/`count`) and the stopping time `R` at which the run first has no
+violated event.
 
 ## Main definitions
 
@@ -31,6 +33,12 @@ all still available, carrying the picked event as a certificate.
   pair (counts *before* step `t`, event of step `t` as the certificate-carrying `Option`),
   built by `Fin.induction`; once the option is `none` the recursion freezes.
 * `count`: the row counts before step `t` — the state component of `run ω t`.
+* `Violated`: some event is violated at state `c` — the compressed concept behind the
+  per-event predicate `assign ω c ∈ A i`.
+* `NoViolation`: at (integer) time `t`, no event is violated by the assignment of the run's
+  state before step `t` — the ℕ-typed ∃-`ht` predicate `R`'s `Nat.find` searches over.
+* `R`: the stopping time — the least `t ≤ N` with no violated event, or `N` if the run
+  stays violated through step `N`.
 
 ## Main results
 
@@ -40,6 +48,11 @@ all still available, carrying the picked event as a certificate.
 * `step_fst_eq_of_none`: when no event is available the state freezes.
 * `run_count_le`: the rows-never-run-out invariant — after `t` steps each variable has
   consumed at most `t` rows, so the availability guard never bites before `N` steps.
+* `R_le`: the stopping time never exceeds `N`.
+* `NoViolation_fin_iff`: the `Fin`-indexed form of `NoViolation` is definitionally the
+  finite boolean combination `∀ i, assign ω (count ω t) ∉ A i`.
+* `R_lt_N_iff`: `R < N` holds exactly when some proper time `t : Fin N` already has no
+  violated event.
 
 ## References
 
@@ -212,5 +225,82 @@ theorem run_count_le (ω : ΩN N Ω) (t : Fin (N + 1)) (j : κ) :
           exact Nat.le_trans ih (by simp)
 
 end Run
+
+section Stopping
+
+variable {ι : Type u}
+variable {κ : Type u} [Fintype κ]
+variable {Ω : κ → Type v} [∀ j, MeasurableSpace (Ω j)]
+variable {N : ℕ}
+variable (vbl : ι → Finset κ)
+variable (A : ι → Set (Π j, Ω j))
+variable (pick : {S : Set ι // S.Nonempty} → ι)
+variable (hpick : ∀ S, pick S ∈ S.1)
+
+-- No declaration in this section needs `[Fintype κ]` or `[∀ j, MeasurableSpace (Ω j)]`,
+-- so omit them for clean signatures (matching `section Run`).
+omit [Fintype κ]
+omit [∀ j, MeasurableSpace (Ω j)]
+
+/-- Some event is violated at state `c`: the compressed concept behind the per-event
+predicate `assign ω c ∈ A i` (which stays the workhorse everywhere); consumed by 20.5's
+prose and by `¬ Violated … ↔ ∀ i, …`. -/
+def Violated (ω : ΩN N Ω) (c : State (κ := κ) N) : Prop := ∃ i, assign ω c ∈ A i
+
+/-- At (integer) time `t`, no event is violated by the assignment of the run's state
+before step `t`: the ℕ-typed ∃-`ht` predicate that `R`'s `Nat.find` searches over — the
+`ht` witness carries `t ≤ N`, so `∃ t, NoViolation ω t` is exactly "some `t ≤ N` has no
+violated event". -/
+def NoViolation (ω : ΩN N Ω) (t : ℕ) : Prop :=
+  ∃ ht : t < N + 1, ∀ i, assign ω (count vbl A pick hpick ω ⟨t, ht⟩) ∉ A i
+
+/-- The stopping time: the least `t ≤ N` with no violated event, or `N` if the run stays
+violated through step `N` (the fallback covers both "still violated at N" and the
+row-exhausted-at-N state). `classical` supplies the dite decidability. -/
+noncomputable def R (ω : ΩN N Ω) : ℕ := by
+  classical
+  exact if h : ∃ t : ℕ, NoViolation vbl A pick hpick ω t then Nat.find h else N
+
+/-- The stopping time never exceeds `N`. -/
+theorem R_le (ω : ΩN N Ω) : R vbl A pick hpick ω ≤ N := by
+  classical
+  by_cases h : ∃ t : ℕ, NoViolation vbl A pick hpick ω t
+  · simp [R, h]
+    rcases Nat.find_spec h with ⟨hlt, hv⟩
+    exact ⟨Nat.find h, Nat.le_of_lt_succ hlt, ⟨hlt, hv⟩⟩
+  · simp [R, h]
+
+/-- Glue for 20.5: the Fin-indexed form of `NoViolation` is definitionally the finite
+boolean combination `∀ i, assign ω (count ω t) ∉ A i` (`count ω ⟨t.val, ht⟩` and
+`count ω t` are defeq — the `Fin.isLt` proofs are proof-irrelevant). -/
+theorem NoViolation_fin_iff (ω : ΩN N Ω) {t : Fin (N + 1)} :
+    NoViolation vbl A pick hpick ω t.val ↔
+      ∀ i, assign ω (count vbl A pick hpick ω t) ∉ A i := by
+  constructor
+  · rintro ⟨ht, hnv⟩
+    simpa using hnv
+  · intro hnv
+    exact ⟨t.isLt, by simpa using hnv⟩
+
+/-- Glue for 20.5: `R < N` holds exactly when some proper time `t : Fin N` already has no
+violated event (finite boolean combination free of `Nat.find`/classical). -/
+theorem R_lt_N_iff (ω : ΩN N Ω) :
+    R vbl A pick hpick ω < N ↔ ∃ t : Fin N, NoViolation vbl A pick hpick ω t.val := by
+  classical
+  constructor
+  · intro hR
+    unfold R at hR
+    split_ifs at hR with h
+    · exact ⟨⟨Nat.find h, hR⟩, Nat.find_spec h⟩
+    · simp at hR
+  · intro hnv
+    rcases hnv with ⟨t, hnv⟩
+    unfold R
+    split_ifs with h
+    · exact Nat.lt_of_le_of_lt (Nat.find_min' h hnv) t.isLt
+    · exfalso
+      exact h ⟨t.val, hnv⟩
+
+end Stopping
 
 end MoserTardos
