@@ -76,6 +76,13 @@ occurring tree `T`.
   the occurring-tree injectivity — distinct genuine times give distinct witness trees —
   via the fold invariant `foldr_count_label`, the occurrence comparison
   `length_filter_range_lt`, and the two-case argument on the time-labeled side.
+* `depth_gt_of_earlier_overlap`/`treeAt_timeInject`/`vbl_disjoint_of_same_depth`
+  (30.5, Lemma 11.1 / Cor 11.2): in the time-labeled constructed tree, an earlier entry
+  sharing a variable with a later one is strictly deeper, distinct vertices have
+  distinct times, and vertices at the same depth have disjoint variable sets — via the
+  fold induction `foldr_depthStrict_timeInject` over `buildBelow`, the one-insertion
+  steps `attachBelow_depthStrict_step`/`attachBelow_newVertex_unique`, and the
+  old-or-new path glue `attachBelow_old_or_new`.
 
 ## References
 
@@ -1823,5 +1830,892 @@ theorem T_injective [DecidableEq ι] [Inhabited ι] {ω : ΩN N Ω} {s t : ℕ} 
     ((log_ne_none_iff_lt_R vbl A pick hpick ω).2 ht)
 
 end TreeAtInjective
+
+/-! ## Abstract-level attach glue (namespace WitnessTree; consumed by 30.5) -/
+
+namespace WitnessTree
+
+variable {ι : Type u}
+variable {elig : ι → ι → Prop} [∀ a b, Decidable (elig a b)]
+variable {i : ι}
+
+/-- Definitional copy of the file-private `maxOption`, so the folds inside the
+`deepestEligible`/`attachBelow` equation lemmas can be re-expressed. -/
+private def mtMaxOption' (m o : Option ℕ) : Option ℕ :=
+  match m, o with
+  | none, o => o
+  | m, none => m
+  | some a, some b => some (max a b)
+
+private lemma deepestEligible_mk (a : ι) (cs : List (WitnessTree ι)) :
+    deepestEligible elig i (mk a cs) =
+      (let d := cs.foldl (fun m c => mtMaxOption' m ((deepestEligible elig i c).map (· + 1))) none
+      if elig i a then some (d.getD 0) else d) := by
+  rw [deepestEligible.eq_1]
+  rfl
+
+private lemma attachBelow_mk (a : ι) (cs : List (WitnessTree ι)) :
+    attachBelow elig i (mk a cs) =
+      (let d := cs.foldl (fun m c => mtMaxOption' m ((deepestEligible elig i c).map (· + 1))) none
+      match d with
+      | none => if elig i a then mk a (cs ++ [mk i []]) else mk a cs
+      | some dd => mk a (attachInFirst elig i dd cs)) := by
+  rw [attachBelow.eq_1]
+  rfl
+
+/-- A `some dd` value of the children's max-fold is at least `1` (each entry is a
+`(· + 1)`-shifted depth). -/
+private lemma foldl_mtMaxOption_ge_one'' {dd : ℕ} :
+    ∀ (cs : List (WitnessTree ι)) (m : Option ℕ), (∀ k, m = some k → 1 ≤ k) →
+      cs.foldl (fun m c => mtMaxOption' m ((deepestEligible elig i c).map (· + 1))) m = some dd →
+      1 ≤ dd := by
+  intro cs
+  induction cs with
+  | nil => intro m hm h; rw [List.foldl_nil] at h; exact hm dd h
+  | cons c cs ih =>
+      intro m hm h
+      rw [List.foldl_cons] at h
+      have hm' : ∀ k, mtMaxOption' m ((deepestEligible elig i c).map (· + 1)) = some k → 1 ≤ k := by
+        intro k hk
+        cases m with
+        | none =>
+            cases hk' : deepestEligible elig i c with
+            | none => simp [mtMaxOption', hk'] at hk
+            | some n =>
+                have hsn : n + 1 = k := by simpa [mtMaxOption', hk'] using hk
+                omega
+        | some n =>
+            cases hk' : deepestEligible elig i c with
+            | none =>
+                have hn1 : 1 ≤ n := hm n rfl
+                have hsn : n = k := by simpa [mtMaxOption', hk'] using hk
+                omega
+            | some m' =>
+                have hmx : max n (m' + 1) = k := by simpa [mtMaxOption', hk'] using hk
+                omega
+      exact ih (mtMaxOption' m ((deepestEligible elig i c).map (· + 1))) hm' h
+
+private lemma foldl_mtMaxOption_ge_one {cs : List (WitnessTree ι)} {dd : ℕ}
+    (hfold : cs.foldl (fun m c => mtMaxOption' m ((deepestEligible elig i c).map (· + 1))) none
+      = some dd) : 1 ≤ dd :=
+  foldl_mtMaxOption_ge_one'' cs none (by intro k hk; cases hk) hfold
+
+/-- The `j`-th child of `attachInFirst` is kept or replaced by its `attachBelow`-image. -/
+private theorem attachInFirst_childrenOf {dd : ℕ} {cs : List (WitnessTree ι)} {j : ℕ}
+    {c' : WitnessTree ι} (h : (attachInFirst elig i dd cs)[j]? = some c') :
+    (∃ c, cs[j]? = some c ∧ c' = c) ∨
+      (∃ c, cs[j]? = some c ∧ c' = attachBelow elig i c) := by
+  induction cs generalizing j with
+  | nil => simp [attachInFirst] at h
+  | cons c cs ih =>
+      cases j with
+      | zero =>
+          by_cases hd : deepestEligible elig i c = some (dd - 1)
+          · right
+            refine ⟨c, by simp, ?_⟩
+            simpa [attachInFirst, hd] using h.symm
+          · left
+            refine ⟨c, by simp, ?_⟩
+            simpa [attachInFirst, hd] using h.symm
+      | succ j =>
+          by_cases hd : deepestEligible elig i c = some (dd - 1)
+          · have hc : cs[j]? = some c' := by simpa [attachInFirst, hd] using h
+            left
+            refine ⟨c', ?_, rfl⟩
+            simpa using hc
+          · have hc : (attachInFirst elig i dd cs)[j]? = some c' := by simpa [attachInFirst,
+            hd] using h
+            rcases ih hc with hkept | hrepl
+            · rcases hkept with ⟨c₀, hc₀, hcc⟩
+              left
+              refine ⟨c₀, ?_, hcc⟩
+              simpa using hc₀
+            · rcases hrepl with ⟨c₀, hc₀, hcc⟩
+              right
+              refine ⟨c₀, ?_, hcc⟩
+              simpa using hc₀
+
+/-- A replaced child is a `some (dd - 1)`-match, unless the attachment was a no-op
+(in which case the child is unchanged and the kept case above applies). Note the extra
+`hc : cs[j]? = some c` (the child's position) — without it the statement is false: a kept
+child equal to `c`'s no-op image satisfies the hypothesis but neither disjunct. -/
+private theorem attachInFirst_replaced {dd : ℕ} {cs : List (WitnessTree ι)} {j : ℕ}
+    {c : WitnessTree ι} (h : (attachInFirst elig i dd cs)[j]? = some (attachBelow elig i c))
+    (hc : cs[j]? = some c) :
+    deepestEligible elig i c = some (dd - 1) ∨ attachBelow elig i c = c := by
+  induction cs generalizing j with
+  | nil => simp at hc
+  | cons c' cs ih =>
+      cases j with
+      | zero =>
+          have hcc' : c' = c := by simpa using hc
+          subst c
+          by_cases hd : deepestEligible elig i c' = some (dd - 1)
+          · left
+            simp [hd]
+          · right
+            simpa [attachInFirst, hd] using h.symm
+      | succ j =>
+          have hcs : cs[j]? = some c := by simpa using hc
+          by_cases hd : deepestEligible elig i c' = some (dd - 1)
+          · have h' : cs[j]? = some (attachBelow elig i c) := by simpa [attachInFirst, hd] using h
+            right
+            have heq : c = attachBelow elig i c := by
+              have : some c = some (attachBelow elig i c) := by simpa [hcs] using h'
+              simpa using this
+            exact heq.symm
+          · have h' : (attachInFirst elig i dd cs)[j]? = some (attachBelow elig i c) := by
+              simpa [attachInFirst, hd] using h
+            exact ih h' hcs
+
+/-- A path in `attachBelow`'s output addresses either an old vertex (valid in the input,
+same label) or the new leaf (label `i`, depth `d + 1`). The disjunction is not exclusive:
+an old vertex labeled `i` satisfies both. (Public by necessity: private names do not
+resolve across the `MoserTardos` / `MoserTardos.WitnessTree` namespace boundary, so it
+must stay public for the `TreeAtDepth` section to use it.) -/
+theorem attachBelow_old_or_new {τ : WitnessTree ι} {d : ℕ}
+    (h : deepestEligible elig i τ = some d) {q : List ℕ}
+    (hq : ValidPath (attachBelow elig i τ) q) :
+    (∃ hq' : ValidPath τ q, labelAt hq' = labelAt hq) ∨
+      (labelAt hq = i ∧ depth (attachBelow elig i τ) q = d + 1) := by
+  refine WitnessTree.rec
+      (motive_1 := fun τ => ∀ d, deepestEligible elig i τ = some d → ∀ q,
+        (hq : ValidPath (attachBelow elig i τ) q) →
+          (∃ hq' : ValidPath τ q, labelAt hq' = labelAt hq) ∨
+            (labelAt hq = i ∧ depth (attachBelow elig i τ) q = d + 1))
+      (motive_2 := fun cs => ∀ c ∈ cs, ∀ d, deepestEligible elig i c = some d → ∀ q,
+        (hq : ValidPath (attachBelow elig i c) q) →
+          (∃ hq' : ValidPath c q, labelAt hq' = labelAt hq) ∨
+            (labelAt hq = i ∧ depth (attachBelow elig i c) q = d + 1)) ?_ ?_ ?_ τ d h q hq
+  · intro a cs ih d hd q hq
+    cases hfold : cs.foldl (fun m c => mtMaxOption' m ((deepestEligible elig i c).map (· + 1)))
+      none with
+    | none =>
+        rw [deepestEligible_mk] at hd
+        simp [hfold, Option.getD] at hd
+        have ha : elig i a := hd.1
+        have hd0 : d = 0 := hd.2.symm
+        have hab : attachBelow elig i (mk a cs) = mk a (cs ++ [mk i []]) := by
+          rw [attachBelow_mk]
+          simp [hfold, ha]
+        cases q with
+        | nil =>
+            left
+            exact ⟨.root, by simp [labelAt_nil, labelOf_mk, hab]⟩
+        | cons j q' =>
+            cases hq with
+            | cons j' c hc hvp =>
+                rw [hab] at hc
+                by_cases hj : j < cs.length
+                · left
+                  have hca : (cs ++ [mk i []])[j]? = some c := by simpa using hc
+                  have hc' : cs[j]? = some c := by
+                    rwa [List.getElem?_append_left (l₁ := cs) (l₂ := [mk i []]) (i := j) hj] at hca
+                  refine ⟨.cons j c hc' hvp, ?_⟩
+                  simp [labelAt_cons]
+                · right
+                  have hjlt : j < cs.length + 1 := by
+                    have hca : (cs ++ [mk i []])[j]? = some c := by simpa using hc
+                    simpa [List.length_append] using (List.getElem?_eq_some_iff.mp hca).1
+                  have hj' : j = cs.length := by omega
+                  subst j
+                  have hcl : c = mk i [] := by simpa using hc.symm
+                  subst c
+                  have hq' : q' = [] := by
+                    cases hvp with
+                    | root => rfl
+                    | cons _ _ hc'' _ =>
+                        rw [childrenOf_mk] at hc''
+                        simp at hc''
+                  subst q'
+                  constructor
+                  · simp [labelAt_nil, labelOf_mk]
+                  · rw [hab]
+                    simp [depth, hd0]
+    | some dd =>
+        rw [deepestEligible_mk] at hd
+        have hdd : dd = d := by
+          by_cases ha : elig i a <;> simp [ha, hfold, Option.getD] at hd <;> simpa using hd
+        have hab : attachBelow elig i (mk a cs) = mk a (attachInFirst elig i dd cs) := by
+          rw [attachBelow_mk]
+          simp [hfold]
+        cases q with
+        | nil =>
+            left
+            exact ⟨.root, by simp [labelAt_nil, labelOf_mk, hab]⟩
+        | cons j q' =>
+            cases hq with
+            | cons j' c' hc' hvp =>
+                rw [hab] at hc'
+                rcases attachInFirst_childrenOf (by simpa using hc') with hkept | hrepl
+                · rcases hkept with ⟨c, hc, hcc⟩
+                  subst c'
+                  left
+                  refine ⟨.cons j c hc hvp, ?_⟩
+                  simp [labelAt_cons]
+                · rcases hrepl with ⟨c, hc, hcc⟩
+                  rcases attachInFirst_replaced (by simpa [hcc] using hc') hc with hde | hself
+                  · subst c'
+                    rcases ih c (List.mem_of_getElem? (by simpa using hc)) (dd - 1) hde q' hvp with
+                      hcold | hcnew
+                    · rcases hcold with ⟨hvp', hl⟩
+                      left
+                      refine ⟨.cons j c hc hvp', ?_⟩
+                      simpa [labelAt_cons] using hl
+                    · rcases hcnew with ⟨hl, hd'⟩
+                      right
+                      constructor
+                      · simpa [labelAt_cons] using hl
+                      · rw [hab]
+                        have hpos : 1 ≤ dd := foldl_mtMaxOption_ge_one hfold
+                        have hdd' : (dd - 1) + 1 = dd := Nat.succ_pred_eq_of_pos hpos
+                        have hlen : q'.length = dd := by simpa [depth, hdd'] using hd'
+                        have hdepth : depth (mk a (attachInFirst elig i dd cs)) (j :: q') = dd
+                          + 1 := by
+                          simp [depth, hlen]
+                        rw [hdepth, hdd]
+                  · have hcc' : c' = c := hcc.trans hself
+                    clear hcc
+                    subst c'
+                    left
+                    refine ⟨.cons j c hc hvp, ?_⟩
+                    simp [labelAt_cons]
+  · intro c hc
+    cases hc
+  · intro c cs ihc ihcs c' hc'
+    rw [List.mem_cons] at hc'
+    rcases hc' with rfl | hc'
+    · exact ihc
+    · exact ihcs c' hc'
+
+end WitnessTree
+
+/-! ## The time-labeled depth structure (30.5): Lemma 11.1 / Cor 11.2 -/
+
+section TreeAtDepth
+
+variable {ι : Type u}
+variable {κ : Type u} [DecidableEq κ]
+variable {Ω : κ → Type v}
+variable {N : ℕ}
+variable (vbl : ι → Finset κ)
+variable (A : ι → Set (Π j, Ω j))
+variable (pick : {S : Set ι // S.Nonempty} → ι)
+variable (hpick : ∀ S, pick S ∈ S.1)
+
+/-! ## Private machinery: predicates -/
+
+/-- Lemma 11.1's invariant on an arbitrary time-labeled tree: earlier time + overlap
+implies strictly deeper. -/
+private def depthStrict (vbl : ι → Finset κ) (τ : WitnessTree (ℕ × ι)) : Prop :=
+  ∀ p q (hp : WitnessTree.ValidPath τ p) (hq : WitnessTree.ValidPath τ q),
+    (WitnessTree.labelAt hp).1 < (WitnessTree.labelAt hq).1 →
+      (vbl (WitnessTree.labelAt hp).2 ∩ vbl (WitnessTree.labelAt hq).2).Nonempty →
+        WitnessTree.depth τ p > WitnessTree.depth τ q
+
+/-- Distinct vertices have distinct times. -/
+private def timeInject (τ : WitnessTree (ℕ × ι)) : Prop :=
+  ∀ p q (hp : WitnessTree.ValidPath τ p) (hq : WitnessTree.ValidPath τ q),
+    p ≠ q → (WitnessTree.labelAt hp).1 ≠ (WitnessTree.labelAt hq).1
+
+/-! ## Private machinery: the attach glue (needs only 30.2's public API) -/
+
+private theorem attachBelow_depthStrict_step [DecidableEq ι] {s : ℕ} {i : ι}
+    (σ : WitnessTree (ℕ × ι))
+    (hσ : depthStrict vbl σ)
+    (ht : ∀ p (hp : WitnessTree.ValidPath σ p), s < (WitnessTree.labelAt hp).1) :
+    depthStrict vbl (WitnessTree.attachBelow (treeElig vbl) (s, i) σ) := by
+  intro p q hp hq hlt hov
+  by_cases hd' : WitnessTree.deepestEligible (treeElig vbl) (s, i) σ = none
+  · have hself : WitnessTree.attachBelow (treeElig vbl) (s, i) σ = σ :=
+      WitnessTree.attachBelow_eq_self_of_deepestEligible_none (elig := treeElig vbl)
+        (i := (s, i)) (τ := σ) hd'
+    exact (hself ▸ hσ) p q hp hq hlt hov
+  · have hm : ∃ d, WitnessTree.deepestEligible (treeElig vbl) (s, i) σ = some d := by
+      cases hf : WitnessTree.deepestEligible (treeElig vbl) (s, i) σ with
+      | none => exact (hd' hf).elim
+      | some d => exact ⟨d, rfl⟩
+    rcases hm with ⟨d, hd⟩
+    -- the new vertex: time s
+    by_cases hsu : (WitnessTree.labelAt hp).1 = s
+    · rcases _root_.MoserTardos.WitnessTree.attachBelow_old_or_new (elig := treeElig vbl) (i
+      := (s, i))
+        (τ := σ) hd hp with hpold | hpnew
+      · rcases hpold with ⟨hp', hl⟩
+        have hgt : s < (WitnessTree.labelAt hp).1 := by simpa [hl] using ht p hp'
+        omega
+      · rcases hpnew with ⟨hlp, hdp⟩
+        have hst : s < (WitnessTree.labelAt hq).1 := by simpa [hlp] using hlt
+        rcases WitnessTree.attachBelow_old_or_new (elig := treeElig vbl) (i := (s, i))
+          (τ := σ) hd hq with hqold | hqnew
+        · rcases hqold with ⟨hq', hlq⟩
+          have helig : treeElig vbl (s, i) (WitnessTree.labelAt hq') := by
+            right
+            simpa [hlp, hlq] using hov
+          have hle : WitnessTree.depth σ q ≤ d :=
+            ((WitnessTree.deepestEligible_eq_some (elig := treeElig vbl) (i := (s, i))
+              (τ := σ) (d := d)).mp hd).2 q hq' helig
+          have hle' : WitnessTree.depth (WitnessTree.attachBelow (treeElig vbl) (s, i) σ) q
+            ≤ d := by
+            simpa [WitnessTree.depth] using hle
+          rw [hdp]
+          omega
+        · rcases hqnew with ⟨hlq, _⟩
+          have : (WitnessTree.labelAt hq).1 = s := by simp [hlq]
+          omega
+    · rcases WitnessTree.attachBelow_old_or_new (elig := treeElig vbl) (i := (s, i))
+        (τ := σ) hd hp with hpold | hpnew
+      · rcases hpold with ⟨hp', hlp⟩
+        rcases WitnessTree.attachBelow_old_or_new (elig := treeElig vbl) (i := (s, i))
+          (τ := σ) hd hq with hqold | hqnew
+        · rcases hqold with ⟨hq', hlq⟩
+          have hlt' : (WitnessTree.labelAt hp').1 < (WitnessTree.labelAt hq').1 := by
+            simpa [hlp, hlq] using hlt
+          have hov' : (vbl (WitnessTree.labelAt hp').2 ∩ vbl (WitnessTree.labelAt
+            hq').2).Nonempty := by
+            simpa [hlp, hlq] using hov
+          exact hσ p q hp' hq' hlt' hov'
+        · rcases hqnew with ⟨hlq, _⟩
+          have hgt : s < (WitnessTree.labelAt hp).1 := by simpa [hlp] using ht p hp'
+          have hsq : (WitnessTree.labelAt hq).1 = s := by simp [hlq]
+          omega
+      · rcases hpnew with ⟨hlp, _⟩
+        have hsp : (WitnessTree.labelAt hp).1 = s := by simp [hlp]
+        exact (hsu hsp).elim
+
+/-! ## Private machinery: the labels-multiset bridge (uniqueness of the new vertex) -/
+
+private theorem mem_labels_of_labelAt {τ : WitnessTree (ℕ × ι)} {p : List ℕ}
+    (hp : WitnessTree.ValidPath τ p) : WitnessTree.labelAt hp ∈ WitnessTree.labels τ := by
+  refine WitnessTree.ValidPath.rec (motive := fun {τ : WitnessTree (ℕ × ι)} {p : List ℕ}
+      (_hp : WitnessTree.ValidPath τ p) => WitnessTree.labelAt _hp ∈ WitnessTree.labels τ) ?_ ?_ hp
+  · intro τ
+    cases τ with
+    | mk a cs => simp [WitnessTree.labelAt, WitnessTree.labels]
+  · intro τ p j c hc hvp ih
+    cases τ with
+    | mk a cs =>
+        simp only [WitnessTree.labelAt, WitnessTree.labels]
+        right
+        exact List.mem_flatMap.mpr ⟨c, List.mem_of_getElem? (by simpa using hc), by simpa
+          [WitnessTree.labelAt] using ih⟩
+
+private theorem time_gt_of_mem_labels {s : ℕ} {τ : WitnessTree (ℕ × ι)}
+    (ht : ∀ p (hp : WitnessTree.ValidPath τ p), s < (WitnessTree.labelAt hp).1) {a : ℕ × ι}
+    (ha : a ∈ WitnessTree.labels τ) : s < a.1 := by
+  refine WitnessTree.rec
+    (motive_1 := fun τ => (∀ p (hp : WitnessTree.ValidPath τ p), s < (WitnessTree.labelAt hp).1) →
+      ∀ a, a ∈ WitnessTree.labels τ → s < a.1)
+    (motive_2 := fun cs => ∀ c ∈ cs, (∀ p (hp : WitnessTree.ValidPath c p),
+      s < (WitnessTree.labelAt hp).1) → ∀ a, a ∈ WitnessTree.labels c → s < a.1) ?_ ?_ ?_ τ ht a ha
+  · intro b cs ih ht a ha
+    simp [WitnessTree.labels] at ha
+    rcases ha with ha₁ | hIn
+    · subst a
+      simpa [WitnessTree.labelAt, WitnessTree.treeAt] using ht [] .root
+    · rcases hIn with ⟨c, hc, ha'⟩
+      rcases (List.mem_iff_getElem?).mp hc with ⟨j, hj⟩
+      exact ih c hc (fun p hp => by
+        let hlift : WitnessTree.ValidPath (WitnessTree.mk b cs) (j :: p) :=
+          .cons j c (by simpa using hj) hp
+        simpa [WitnessTree.labelAt, hlift] using ht (j :: p) hlift) a ha'
+  · intro c hc
+    cases hc
+  · intro c cs ihc ihcs c' hc'
+    rw [List.mem_cons] at hc'
+    rcases hc' with rfl | hc'
+    · exact ihc
+    · exact ihcs c' hc'
+
+private theorem count_le_count_flatMap [DecidableEq ι] {cs : List (WitnessTree (ℕ × ι))}
+    {c : WitnessTree (ℕ × ι)} {a : ℕ × ι} (hc : c ∈ cs) :
+    (WitnessTree.labels c).count a ≤ (cs.flatMap WitnessTree.labels).count a := by
+  induction cs with
+  | nil => simp at hc
+  | cons c' cs ih =>
+      rw [List.flatMap_cons, List.count_append]
+      rw [List.mem_cons] at hc
+      rcases hc with rfl | hc
+      · omega
+      · exact Nat.le_trans (ih hc)
+          (Nat.le_add_left ((cs.flatMap WitnessTree.labels).count a) ((WitnessTree.labels
+            c').count a))
+
+private theorem count_add_count_le_count_flatMap [DecidableEq ι] {cs : List (WitnessTree (ℕ × ι))}
+    {c c' : WitnessTree (ℕ × ι)} {a : ℕ × ι} {j k : ℕ}
+    (hc : cs[j]? = some c) (hc' : cs[k]? = some c') (hjk : j ≠ k) :
+    (WitnessTree.labels c).count a + (WitnessTree.labels c').count a ≤
+      (cs.flatMap WitnessTree.labels).count a := by
+  induction cs generalizing j k with
+  | nil => simp at hc
+  | cons d ds ih =>
+      rw [List.flatMap_cons, List.count_append]
+      cases j with
+      | zero =>
+          have hcd : c = d := by simpa using hc.symm
+          subst c
+          cases k with
+          | zero => exact (hjk rfl).elim
+          | succ k' =>
+              have hck : ds[k']? = some c' := by simpa using hc'
+              have hle := count_le_count_flatMap (a := a)
+                (List.mem_of_getElem? (by simpa using hck))
+              omega
+      | succ j' =>
+          have hcj : ds[j']? = some c := by simpa using hc
+          cases k with
+          | zero =>
+              have hcd : c' = d := by simpa using hc'.symm
+              subst c'
+              have hle := count_le_count_flatMap (a := a)
+                (List.mem_of_getElem? (by simpa using hcj))
+              omega
+          | succ k' =>
+              have hck : ds[k']? = some c' := by simpa using hc'
+              have hjk' : j' ≠ k' := by intro h; exact hjk (by simp [h])
+              exact Nat.le_trans (ih hcj hck hjk')
+                (Nat.le_add_left ((ds.flatMap WitnessTree.labels).count a) ((WitnessTree.labels
+                  d).count a))
+
+private theorem two_le_count_labels_of_two_paths [DecidableEq ι] {τ : WitnessTree (ℕ × ι)}
+    {p q : List ℕ} (hp : WitnessTree.ValidPath τ p) (hq : WitnessTree.ValidPath τ q)
+    (hne : p ≠ q) (hl : WitnessTree.labelAt hp = WitnessTree.labelAt hq) :
+    2 ≤ (WitnessTree.labels τ).count (WitnessTree.labelAt hp) := by
+  refine WitnessTree.rec
+    (motive_1 := fun τ => ∀ p q (hp : WitnessTree.ValidPath τ p) (hq : WitnessTree.ValidPath τ q),
+      p ≠ q → WitnessTree.labelAt hp = WitnessTree.labelAt hq →
+        2 ≤ (WitnessTree.labels τ).count (WitnessTree.labelAt hp))
+    (motive_2 := fun cs => ∀ c ∈ cs, ∀ p q (hp : WitnessTree.ValidPath c p)
+      (hq : WitnessTree.ValidPath c q), p ≠ q →
+        WitnessTree.labelAt hp = WitnessTree.labelAt hq →
+          2 ≤ (WitnessTree.labels c).count (WitnessTree.labelAt hp)) ?_ ?_ ?_ τ p q hp hq hne hl
+  · intro a cs ih p q hp hq hne hl
+    cases p with
+    | nil =>
+        cases q with
+        | nil => exact (hne rfl).elim
+        | cons k q' =>
+            cases hq with
+            | cons k' c hc hvp =>
+                have hcm : c ∈ cs := List.mem_of_getElem? (by simpa using hc)
+                have hla : WitnessTree.labelAt hvp = a := by
+                  simpa using hl.symm
+                have hcnt : 1 ≤ (WitnessTree.labels c).count a := by
+                  rw [← hla]
+                  have : 0 < (WitnessTree.labels c).count (WitnessTree.labelAt hvp) :=
+                    List.count_pos_iff.mpr (mem_labels_of_labelAt hvp)
+                  omega
+                have hle := count_le_count_flatMap (a := a) hcm
+                have htwo : 2 ≤ (cs.flatMap WitnessTree.labels).count a + 1 := by omega
+                simp only [WitnessTree.labelAt_nil, WitnessTree.labelOf_mk, WitnessTree.labels]
+                simpa using htwo
+    | cons j p' =>
+        cases hp with
+        | cons j' c hc hvp =>
+            have hcm : c ∈ cs := List.mem_of_getElem? (by simpa using hc)
+            cases q with
+            | nil =>
+                cases hq with
+                | root =>
+                    have hla : WitnessTree.labelAt hvp = a := by
+                      simpa using hl
+                    have hcnt : 1 ≤ (WitnessTree.labels c).count (WitnessTree.labelAt hvp) := by
+                      have : 0 < (WitnessTree.labels c).count (WitnessTree.labelAt hvp) :=
+                        List.count_pos_iff.mpr (mem_labels_of_labelAt hvp)
+                      omega
+                    have hle := count_le_count_flatMap (a := WitnessTree.labelAt hvp) hcm
+                    have htwo : 2 ≤ (cs.flatMap WitnessTree.labels).count (WitnessTree.labelAt hvp)
+                      + 1 := by
+                      omega
+                    simp only [WitnessTree.labelAt_cons, WitnessTree.labels]
+                    simpa [hla] using htwo
+            | cons k q'' =>
+                cases hq with
+                | cons k' c' hc' hvq =>
+                    by_cases hjk : j = k
+                    · subst k
+                      have hcc : c = c' := by
+                        have : some c = some c' := hc.symm.trans hc'
+                        simpa using this
+                      subst c'
+                      have hne' : p' ≠ q'' := by intro h; exact hne (by simp [h])
+                      have hl' : WitnessTree.labelAt hvp = WitnessTree.labelAt hvq := by
+                        simpa only [WitnessTree.labelAt_cons] using hl
+                      have htwo' : 2 ≤ (WitnessTree.labels c).count (WitnessTree.labelAt hvp) :=
+                        ih c hcm p' q'' hvp hvq hne' hl'
+                      have hle := count_le_count_flatMap (a := WitnessTree.labelAt hvp) hcm
+                      have hle' : (cs.flatMap WitnessTree.labels).count (WitnessTree.labelAt hvp) ≤
+                          (a :: cs.flatMap WitnessTree.labels).count (WitnessTree.labelAt hvp) := by
+                        rw [List.count_cons]
+                        exact Nat.le_add_right
+                          ((cs.flatMap WitnessTree.labels).count (WitnessTree.labelAt hvp)) _
+                      have hres : 2 ≤ (a :: cs.flatMap WitnessTree.labels).count
+                        (WitnessTree.labelAt hvp) := by
+                        omega
+                      simpa only [WitnessTree.labelAt_cons, WitnessTree.labels] using hres
+                    · have hcnt₁ : 1 ≤ (WitnessTree.labels c).count (WitnessTree.labelAt hvp) := by
+                        have : 0 < (WitnessTree.labels c).count (WitnessTree.labelAt hvp) :=
+                          List.count_pos_iff.mpr (mem_labels_of_labelAt hvp)
+                        omega
+                      have hcnt₂ : 1 ≤ (WitnessTree.labels c').count (WitnessTree.labelAt hvp) := by
+                        have hl' : WitnessTree.labelAt hvp = WitnessTree.labelAt hvq := by
+                          simpa only [WitnessTree.labelAt_cons] using hl
+                        rw [hl']
+                        have : 0 < (WitnessTree.labels c').count (WitnessTree.labelAt hvq) :=
+                          List.count_pos_iff.mpr (mem_labels_of_labelAt hvq)
+                        omega
+                      have hsum := count_add_count_le_count_flatMap (a := WitnessTree.labelAt hvp)
+                        (by simpa using hc) (by simpa using hc') hjk
+                      have htwo : 2 ≤ (cs.flatMap WitnessTree.labels).count (WitnessTree.labelAt
+                        hvp) := by
+                        omega
+                      have hle' : (cs.flatMap WitnessTree.labels).count (WitnessTree.labelAt hvp) ≤
+                          (a :: cs.flatMap WitnessTree.labels).count (WitnessTree.labelAt hvp) := by
+                        rw [List.count_cons]
+                        exact Nat.le_add_right
+                          ((cs.flatMap WitnessTree.labels).count (WitnessTree.labelAt hvp)) _
+                      have hres : 2 ≤ (a :: cs.flatMap WitnessTree.labels).count
+                        (WitnessTree.labelAt hvp) := by
+                        omega
+                      simpa only [WitnessTree.labelAt_cons, WitnessTree.labels] using hres
+  · intro c hc
+    cases hc
+  · intro c cs ihc ihcs c' hc'
+    rw [List.mem_cons] at hc'
+    rcases hc' with rfl | hc'
+    · exact ihc
+    · exact ihcs c' hc'
+
+/-- The `List.count` of the default product `BEq` agrees with the decidable one (both are
+lawful over `[DecidableEq ι]`), bridging the instance mismatch between `two_le_…`'s
+count and `Multiset.coe_count`'s. -/
+private theorem list_count_beqProd_eq [DecidableEq ι] {a : ℕ × ι} {l : List (ℕ × ι)} :
+    @List.count (ℕ × ι) instBEqProd a l = @List.count (ℕ × ι) instBEqOfDecidableEq a l := by
+  induction l with
+  | nil => rfl
+  | cons b l ih =>
+      simp only [List.count_cons, ih]
+      simp [beq_iff_eq]
+
+private theorem attachBelow_newVertex_unique [DecidableEq ι] {s : ℕ} {i : ι}
+    {σ : WitnessTree (ℕ × ι)} {d : ℕ}
+    (h : WitnessTree.deepestEligible (treeElig vbl) (s, i) σ = some d)
+    (ht : ∀ p (hp : WitnessTree.ValidPath σ p), s < (WitnessTree.labelAt hp).1)
+    {q₁ q₂ : List ℕ}
+    (h₁ : WitnessTree.ValidPath (WitnessTree.attachBelow (treeElig vbl) (s, i) σ) q₁)
+    (h₂ : WitnessTree.ValidPath (WitnessTree.attachBelow (treeElig vbl) (s, i) σ) q₂)
+    (ht₁ : (WitnessTree.labelAt h₁).1 = s) (ht₂ : (WitnessTree.labelAt h₂).1 = s) :
+    q₁ = q₂ := by
+  by_contra hne
+  have hlabels : (WitnessTree.labels (WitnessTree.attachBelow (treeElig vbl) (s, i) σ) : Multiset
+    (ℕ × ι)) =
+      insert (s, i) (WitnessTree.labels σ : Multiset (ℕ × ι)) :=
+    WitnessTree.labels_attachBelow (elig := treeElig vbl) (i := (s, i)) (τ := σ) h
+  have hf₁ : WitnessTree.labelAt h₁ ∉ (WitnessTree.labels σ : Multiset (ℕ × ι)) := by
+    intro hmem
+    rw [Multiset.mem_coe] at hmem
+    have hgt : s < (WitnessTree.labelAt h₁).1 := time_gt_of_mem_labels (τ := σ) ht hmem
+    omega
+  have hm₁ : WitnessTree.labelAt h₁ ∈ (WitnessTree.labels (WitnessTree.attachBelow (treeElig vbl)
+    (s, i) σ) : Multiset (ℕ × ι)) := by
+    rw [Multiset.mem_coe]
+    exact mem_labels_of_labelAt h₁
+  have hl₁ : WitnessTree.labelAt h₁ = (s, i) := by
+    rw [hlabels] at hm₁
+    rw [Multiset.insert_eq_cons, Multiset.mem_cons] at hm₁
+    rcases hm₁ with hEq | hMem
+    · exact hEq
+    · exact (hf₁ hMem).elim
+  have hf₂ : WitnessTree.labelAt h₂ ∉ (WitnessTree.labels σ : Multiset (ℕ × ι)) := by
+    intro hmem
+    rw [Multiset.mem_coe] at hmem
+    have hgt : s < (WitnessTree.labelAt h₂).1 := time_gt_of_mem_labels (τ := σ) ht hmem
+    omega
+  have hl₂ : WitnessTree.labelAt h₂ = (s, i) := by
+    have hm₂ : WitnessTree.labelAt h₂ ∈ (WitnessTree.labels (WitnessTree.attachBelow (treeElig vbl)
+      (s, i) σ) : Multiset (ℕ × ι)) := by
+      rw [Multiset.mem_coe]
+      exact mem_labels_of_labelAt h₂
+    rw [hlabels] at hm₂
+    rw [Multiset.insert_eq_cons, Multiset.mem_cons] at hm₂
+    rcases hm₂ with hEq | hMem
+    · exact hEq
+    · exact (hf₂ hMem).elim
+  have htwo : 2 ≤ (WitnessTree.labels (WitnessTree.attachBelow (treeElig vbl) (s, i) σ)).count
+      (WitnessTree.labelAt h₁) :=
+    two_le_count_labels_of_two_paths (τ := WitnessTree.attachBelow (treeElig vbl) (s, i) σ)
+      h₁ h₂ hne (hl₁.trans hl₂.symm)
+  rw [hl₁] at hf₁
+  have hcount : (WitnessTree.labels (WitnessTree.attachBelow (treeElig vbl) (s, i) σ) : Multiset (ℕ
+    × ι)).count
+      (s, i) = 1 := by
+    rw [hlabels, Multiset.insert_eq_cons, Multiset.count_cons_self]
+    have hz := Multiset.count_eq_zero_of_notMem hf₁
+    omega
+  have htwo' : 2 ≤ (WitnessTree.labels (WitnessTree.attachBelow (treeElig vbl) (s, i) σ) : Multiset
+    (ℕ × ι)).count
+      (s, i) := by
+    rw [Multiset.coe_count]
+    rw [show @List.count (ℕ × ι) instBEqOfDecidableEq (s, i)
+        (WitnessTree.labels (WitnessTree.attachBelow (treeElig vbl) (s, i) σ)) =
+        @List.count (ℕ × ι) instBEqProd (s, i)
+        (WitnessTree.labels (WitnessTree.attachBelow (treeElig vbl) (s, i) σ)) from
+      (list_count_beqProd_eq).symm]
+    simpa [hl₁] using htwo
+  omega
+
+/-! ## Private machinery: the fold induction -/
+
+/-- Transporting a valid path along a tree equality preserves its label. -/
+private theorem labelAt_cast_tree {τ₁ τ₂ : WitnessTree (ℕ × ι)} (h : τ₁ = τ₂) {p : List ℕ}
+    (hp : WitnessTree.ValidPath τ₁ p) :
+    WitnessTree.labelAt (h ▸ hp) = WitnessTree.labelAt hp := by
+  subst τ₂
+  rfl
+
+private theorem foldr_time_gt [DecidableEq ι] (Λ : ℕ → Option ι) (l : List ℕ) :
+    ∀ (s : ℕ) (σ : WitnessTree (ℕ × ι)),
+      (∀ s' ∈ l, s < s') →
+      (∀ p (hp : WitnessTree.ValidPath σ p), s < (WitnessTree.labelAt hp).1) →
+      ∀ p (hp : WitnessTree.ValidPath (buildBelow vbl Λ l σ) p), s < (WitnessTree.labelAt
+        hp).1 := by
+  induction l with
+  | nil =>
+      intro s σ hmem ht p hp
+      simpa [buildBelow] using ht p hp
+  | cons s₁ l ih =>
+      intro s σ hmem ht p hp
+      simp only [List.mem_cons] at hmem
+      have hss₁ : s < s₁ := hmem s₁ (Or.inl rfl)
+      have hmem' : ∀ s' ∈ l, s < s' := fun s' hs' => hmem s' (Or.inr hs')
+      simp only [buildBelow, List.foldr_cons] at hp ⊢
+      revert hp
+      cases hΛ : Λ s₁ with
+      | none =>
+          intro hp
+          exact ih s σ hmem' ht p hp
+      | some i =>
+          intro hp
+          by_cases hd : WitnessTree.deepestEligible (treeElig vbl) (s₁, i) (buildBelow vbl Λ l
+            σ) = none
+          · have hself : WitnessTree.attachBelow (treeElig vbl) (s₁, i) (buildBelow vbl Λ l σ) =
+              buildBelow vbl Λ l σ :=
+              WitnessTree.attachBelow_eq_self_of_deepestEligible_none (elig := treeElig vbl)
+                (i := (s₁, i)) (τ := buildBelow vbl Λ l σ) hd
+            exact labelAt_cast_tree hself hp ▸ ih s σ hmem' ht p (hself ▸ hp)
+          · have hm : ∃ d, WitnessTree.deepestEligible (treeElig vbl) (s₁, i) (buildBelow vbl Λ l σ)
+            = some d := by
+              cases hf : WitnessTree.deepestEligible (treeElig vbl) (s₁, i) (buildBelow vbl Λ
+                l σ) with
+              | none => exact (hd hf).elim
+              | some d => exact ⟨d, rfl⟩
+            rcases hm with ⟨d, hd⟩
+            rcases WitnessTree.attachBelow_old_or_new (elig := treeElig vbl) (i := (s₁, i))
+              (τ := buildBelow vbl Λ l σ) hd hp with hpold | hpnew
+            · rcases hpold with ⟨hp'', hl⟩
+              have hgt : s < (WitnessTree.labelAt hp'').1 := ih s σ hmem' ht p hp''
+              exact hl ▸ hgt
+            · rcases hpnew with ⟨hl, _⟩
+              have : (WitnessTree.labelAt hp).1 = s₁ := congrArg (fun x : ℕ × ι => x.1) hl
+              omega
+
+private theorem foldr_depthStrict_timeInject [DecidableEq ι] (Λ : ℕ → Option ι) (l : List ℕ) :
+    ∀ (σ : WitnessTree (ℕ × ι)),
+      depthStrict vbl σ → timeInject σ →
+      (∀ s ∈ l, ∀ p (hp : WitnessTree.ValidPath σ p), s < (WitnessTree.labelAt hp).1) →
+      l.Pairwise (· < ·) →
+      depthStrict vbl (buildBelow vbl Λ l σ) ∧ timeInject (buildBelow vbl Λ l σ) := by
+  induction l with
+  | nil =>
+      intro σ hσ htσ htimes hpair
+      simpa [buildBelow] using ⟨hσ, htσ⟩
+  | cons s₁ l ih =>
+      intro σ hσ htσ htimes hpair
+      have hss : ∀ b ∈ l, s₁ < b := (List.pairwise_cons.mp hpair).1
+      have hpair' : l.Pairwise (· < ·) := (List.pairwise_cons.mp hpair).2
+      have htimes' : ∀ s ∈ l, ∀ p (hp : WitnessTree.ValidPath σ p), s < (WitnessTree.labelAt
+        hp).1 := by
+        intro s hs
+        exact htimes s (by simp [hs])
+      have hs₁σ : ∀ p (hp : WitnessTree.ValidPath σ p), s₁ < (WitnessTree.labelAt hp).1 :=
+        htimes s₁ (by simp)
+      simp only [buildBelow, List.foldr_cons]
+      cases hΛ : Λ s₁ with
+      | none =>
+          simpa [buildBelow, hΛ] using ih σ hσ htσ htimes' hpair'
+      | some i =>
+          let τ' := WitnessTree.attachBelow (treeElig vbl) (s₁, i) (buildBelow vbl Λ l σ)
+          have hres := ih σ hσ htσ htimes' hpair'
+          have hs₁ : ∀ p (hp : WitnessTree.ValidPath (buildBelow vbl Λ l σ) p), s₁ <
+            (WitnessTree.labelAt hp).1 :=
+            foldr_time_gt vbl Λ l s₁ σ hss hs₁σ
+          have hdS' : depthStrict vbl τ' :=
+            attachBelow_depthStrict_step vbl (buildBelow vbl Λ l σ) hres.1 hs₁
+          have hti' : timeInject τ' := by
+            intro p q hp hq hne
+            by_cases hd' : WitnessTree.deepestEligible (treeElig vbl) (s₁, i) (buildBelow vbl Λ l
+              σ) = none
+            · have hself : τ' = buildBelow vbl Λ l σ := by
+                simpa [τ'] using (WitnessTree.attachBelow_eq_self_of_deepestEligible_none
+                  (elig := treeElig vbl) (i := (s₁, i)) (τ := buildBelow vbl Λ l σ) hd')
+              exact labelAt_cast_tree hself hp ▸ labelAt_cast_tree hself hq ▸
+                hres.2 p q (hself ▸ hp) (hself ▸ hq) hne
+            · have hm : ∃ d, WitnessTree.deepestEligible (treeElig vbl) (s₁, i) (buildBelow vbl Λ l
+              σ) = some d := by
+                cases hf : WitnessTree.deepestEligible (treeElig vbl) (s₁, i) (buildBelow vbl Λ
+                  l σ) with
+                | none => exact (hd' hf).elim
+                | some d => exact ⟨d, rfl⟩
+              rcases hm with ⟨d, hd⟩
+              rcases WitnessTree.attachBelow_old_or_new (elig := treeElig vbl) (i := (s₁, i))
+                (τ := buildBelow vbl Λ l σ) hd hp with hpo | hpn
+              · rcases hpo with ⟨hp', hlp⟩
+                rcases WitnessTree.attachBelow_old_or_new (elig := treeElig vbl) (i := (s₁, i))
+                  (τ := buildBelow vbl Λ l σ) hd hq with hqo | hqn
+                · rcases hqo with ⟨hq', hlq⟩
+                  exact hlp ▸ (hlq ▸ hres.2 p q hp' hq' hne)
+                · rcases hqn with ⟨hlq, _⟩
+                  have hps : s₁ < (WitnessTree.labelAt hp).1 := hlp ▸ hs₁ p hp'
+                  have hqs : (WitnessTree.labelAt hq).1 = s₁ := congrArg (fun x : ℕ × ι => x.1) hlq
+                  omega
+              · rcases hpn with ⟨hlp, _⟩
+                rcases WitnessTree.attachBelow_old_or_new (elig := treeElig vbl) (i := (s₁, i))
+                  (τ := buildBelow vbl Λ l σ) hd hq with hqo | hqn
+                · rcases hqo with ⟨hq', hlq⟩
+                  have hps : (WitnessTree.labelAt hp).1 = s₁ := congrArg (fun x : ℕ × ι => x.1) hlp
+                  have hqs : s₁ < (WitnessTree.labelAt hq).1 := hlq ▸ hs₁ q hq'
+                  omega
+                · rcases hqn with ⟨hlq, _⟩
+                  have heq : p = q := by
+                    exact attachBelow_newVertex_unique vbl (σ := buildBelow vbl Λ l σ) hd hs₁
+                      hp hq (congrArg (fun x : ℕ × ι => x.1) hlp) (congrArg (fun x : ℕ × ι =>
+                        x.1) hlq)
+                  exact (hne heq).elim
+          constructor
+          · exact hdS'
+          · exact hti'
+
+/-- The leaf seed satisfies the invariants vacuously (the only path is the root). -/
+private theorem leaf_depthStrict [DecidableEq ι] {t : ℕ} (x : ι) :
+    depthStrict vbl (WitnessTree.mk (t, x) []) := by
+  intro p q hp hq hlt hov
+  cases p with
+  | nil =>
+      cases q with
+      | nil =>
+          have : t < t := by
+            simp [WitnessTree.labelAt, WitnessTree.treeAt] at hlt
+          omega
+      | cons _ _ =>
+          cases hq with
+          | cons _ _ hc _ => rw [WitnessTree.childrenOf_mk] at hc; simp at hc
+  | cons _ _ => cases hp with | cons _ _ hc _ => rw [WitnessTree.childrenOf_mk] at hc; simp at hc
+
+private theorem leaf_timeInject [DecidableEq ι] {t : ℕ} (x : ι) :
+    timeInject (WitnessTree.mk (t, x) []) := by
+  intro p q hp hq hne
+  cases p with
+  | nil =>
+      cases q with
+      | nil => exact (hne rfl).elim
+      | cons _ _ =>
+          cases hq with
+          | cons _ _ hc _ => rw [WitnessTree.childrenOf_mk] at hc; simp at hc
+  | cons _ _ => cases hp with | cons _ _ hc _ => rw [WitnessTree.childrenOf_mk] at hc; simp at hc
+
+private theorem leaf_time_gt [DecidableEq ι] {t : ℕ} (x : ι) {s : ℕ} (hs : s < t) :
+    ∀ p (hp : WitnessTree.ValidPath (WitnessTree.mk (t, x) []) p), s < (WitnessTree.labelAt
+      hp).1 := by
+  intro p hp
+  cases p with
+  | nil => simpa [WitnessTree.labelAt, WitnessTree.treeAt] using hs
+  | cons _ _ => cases hp with | cons _ _ hc _ => rw [WitnessTree.childrenOf_mk] at hc; simp at hc
+
+private theorem treeAt_depthStrict [DecidableEq ι] [Inhabited ι] {Λ : ℕ → Option ι} {t : ℕ} :
+    depthStrict vbl (treeAt vbl Λ t) := by
+  unfold treeAt
+  cases h : Λ t with
+  | none =>
+      refine (foldr_depthStrict_timeInject vbl Λ (List.range t) (WitnessTree.mk (t, default) [])
+        ?_ ?_ ?_ ?_).1
+      · exact leaf_depthStrict (vbl := vbl) (t := t) default
+      · exact leaf_timeInject (t := t) default
+      · intro s hs
+        exact leaf_time_gt (t := t) default (List.mem_range.mp hs)
+      · exact List.pairwise_lt_range
+  | some i =>
+      refine (foldr_depthStrict_timeInject vbl Λ (List.range t) (WitnessTree.mk (t, i) [])
+        ?_ ?_ ?_ ?_).1
+      · exact leaf_depthStrict (vbl := vbl) (t := t) i
+      · exact leaf_timeInject (t := t) i
+      · intro s hs
+        exact leaf_time_gt (t := t) i (List.mem_range.mp hs)
+      · exact List.pairwise_lt_range
+
+private theorem treeAt_timeInject' [DecidableEq ι] [Inhabited ι] {Λ : ℕ → Option ι} {t : ℕ} :
+    timeInject (treeAt vbl Λ t) := by
+  unfold treeAt
+  cases h : Λ t with
+  | none =>
+      refine (foldr_depthStrict_timeInject vbl Λ (List.range t) (WitnessTree.mk (t, default) [])
+        ?_ ?_ ?_ ?_).2
+      · exact leaf_depthStrict (vbl := vbl) (t := t) default
+      · exact leaf_timeInject (t := t) default
+      · intro s hs
+        exact leaf_time_gt (t := t) default (List.mem_range.mp hs)
+      · exact List.pairwise_lt_range
+  | some i =>
+      refine (foldr_depthStrict_timeInject vbl Λ (List.range t) (WitnessTree.mk (t, i) [])
+        ?_ ?_ ?_ ?_).2
+      · exact leaf_depthStrict (vbl := vbl) (t := t) i
+      · exact leaf_timeInject (t := t) i
+      · intro s hs
+        exact leaf_time_gt (t := t) i (List.mem_range.mp hs)
+      · exact List.pairwise_lt_range
+
+/-- **Lemma 11.1**: in the witness tree built from the log prefix, an earlier entry
+sharing a variable with a later one is strictly deeper. -/
+theorem depth_gt_of_earlier_overlap [DecidableEq ι] [Inhabited ι] {Λ : ℕ → Option ι} {t : ℕ}
+    {p q : List ℕ} (hp : WitnessTree.ValidPath (treeAt vbl Λ t) p)
+    (hq : WitnessTree.ValidPath (treeAt vbl Λ t) q)
+    (ht : (WitnessTree.labelAt hp).1 < (WitnessTree.labelAt hq).1)
+    (hov : (vbl (WitnessTree.labelAt hp).2 ∩ vbl (WitnessTree.labelAt hq).2).Nonempty) :
+    WitnessTree.depth (treeAt vbl Λ t) p > WitnessTree.depth (treeAt vbl Λ t) q := by
+  exact treeAt_depthStrict vbl p q hp hq ht hov
+
+/-- Distinct vertices of a constructed tree have distinct times (each reverse-scan step
+creates at most one vertex). The input of Cor 11.2's comparability step (and of 40.2's
+backward direction). -/
+theorem treeAt_timeInject [DecidableEq ι] [Inhabited ι] {Λ : ℕ → Option ι} {t : ℕ}
+    {p q : List ℕ} (hp : WitnessTree.ValidPath (treeAt vbl Λ t) p)
+    (hq : WitnessTree.ValidPath (treeAt vbl Λ t) q) (hne : p ≠ q) :
+    (WitnessTree.labelAt hp).1 ≠ (WitnessTree.labelAt hq).1 := by
+  exact treeAt_timeInject' vbl p q hp hq hne
+
+/-- **Cor 11.2**: vertices at the same depth have disjoint variable sets (distinct
+vertices have distinct times, so Lemma 11.1 applies symmetrically). -/
+theorem vbl_disjoint_of_same_depth [DecidableEq ι] [Inhabited ι] {Λ : ℕ → Option ι} {t : ℕ}
+    {p q : List ℕ} (hp : WitnessTree.ValidPath (treeAt vbl Λ t) p)
+    (hq : WitnessTree.ValidPath (treeAt vbl Λ t) q)
+    (hne : p ≠ q)
+    (hdepth : WitnessTree.depth (treeAt vbl Λ t) p = WitnessTree.depth (treeAt vbl Λ t) q) :
+    Disjoint (vbl (WitnessTree.labelAt hp).2) (vbl (WitnessTree.labelAt hq).2) := by
+  by_contra hdisj
+  rcases Finset.not_disjoint_iff.mp hdisj with ⟨x, hx₁, hx₂⟩
+  have hov : (vbl (WitnessTree.labelAt hp).2 ∩ vbl (WitnessTree.labelAt hq).2).Nonempty := by
+    exact ⟨x, Finset.mem_inter.mpr ⟨hx₁, hx₂⟩⟩
+  have hov' : (vbl (WitnessTree.labelAt hq).2 ∩ vbl (WitnessTree.labelAt hp).2).Nonempty := by
+    exact ⟨x, Finset.mem_inter.mpr ⟨hx₂, hx₁⟩⟩
+  have htneq : (WitnessTree.labelAt hp).1 ≠ (WitnessTree.labelAt hq).1 :=
+    treeAt_timeInject vbl hp hq hne
+  rcases Nat.lt_or_gt_of_ne htneq with hlt | hgt
+  · have hdgt : WitnessTree.depth (treeAt vbl Λ t) p > WitnessTree.depth (treeAt vbl Λ t) q :=
+      depth_gt_of_earlier_overlap vbl hp hq hlt hov
+    omega
+  · have hdgt : WitnessTree.depth (treeAt vbl Λ t) q > WitnessTree.depth (treeAt vbl Λ t) p :=
+      depth_gt_of_earlier_overlap vbl hq hp hgt hov'
+    omega
+
+end TreeAtDepth
 
 end MoserTardos
