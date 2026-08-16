@@ -71,6 +71,11 @@ occurring tree `T`.
   prefix is proper — the abstract form `treeAt_proper` (for `forgetTime (treeAt vbl Λ t)`,
   the form `T` and 30.7 consume) and the pair-level bonus `treeAt_pair_proper` (for
   `treeAt vbl Λ t`), each via a one-insertion-step lemma plus a fold induction.
+* `treeAt_count_label`/`treeAt_forgetTime_injective`/`treeAt_injective`/`T_injective`
+  (30.6, Prop 12.1): the r-th occurrence A-count of `forgetTime (treeAt vbl Λ t)`, and
+  the occurring-tree injectivity — distinct genuine times give distinct witness trees —
+  via the fold invariant `foldr_count_label`, the occurrence comparison
+  `length_filter_range_lt`, and the two-case argument on the time-labeled side.
 
 ## References
 
@@ -1484,5 +1489,339 @@ theorem treeAt_pair_proper [DecidableEq ι] [Inhabited ι] {Λ : ℕ → Option 
   cases h : Λ t <;> simp
 
 end TreeAt
+
+/-! ## Prop 12.1: occurring-tree injectivity (30.6, A-count argument) -/
+
+section TreeAtInjective
+
+variable {ι : Type u}
+variable {κ : Type u} [DecidableEq κ]
+variable {Ω : κ → Type v}
+variable {N : ℕ}
+variable (vbl : ι → Finset κ)
+variable (A : ι → Set (Π j, Ω j))
+variable (pick : {S : Set ι // S.Nonempty} → ι)
+variable (hpick : ∀ S, pick S ∈ S.1)
+
+/-! ### Private glue -/
+
+/-- The reverse-scan fold of `treeAt` with the seed generalized (defeq to `treeAt`'s fold
+term). -/
+private def buildBelow [DecidableEq ι] (Λ : ℕ → Option ι) (l : List ℕ)
+    (σ : WitnessTree (ℕ × ι)) : WitnessTree (ℕ × ι) :=
+  l.foldr (fun s τ => match Λ s with
+    | none => τ
+    | some i => WitnessTree.attachBelow (treeElig vbl) (s, i) τ) σ
+
+/- (The root-label glue reuses the TreeAt section's private `labelOf_attachBelow` and
+`labelOf_foldr_treeAt` — same namespace, same statements; Lean rejects redeclaring a
+private name in the same namespace.) -/
+
+/-- The root label of `treeAt`, including the dummy case (the generalization of 30.3's
+`treeAt_root_label` needed by the unconditional time-labeled injectivity). Note: the seed
+`match` must be reduced by `change` first — `rw`/`simp` cannot match the fold lemma through
+the unreduced seed match. -/
+private theorem treeAt_root_label' [DecidableEq ι] [Inhabited ι] (Λ : ℕ → Option ι)
+    (t : ℕ) :
+    WitnessTree.labelOf (treeAt vbl Λ t) = (t, (Λ t).getD default) := by
+  cases hΛt : Λ t with
+  | none =>
+      rw [treeAt, hΛt]
+      change WitnessTree.labelOf ((List.range t).foldr
+        (fun s τ => match Λ s with
+          | none => τ
+          | some i => WitnessTree.attachBelow (treeElig vbl) (s, i) τ)
+        (WitnessTree.mk (t, default) [])) = (t, default)
+      rw [labelOf_foldr_treeAt vbl]
+      rfl
+  | some i =>
+      rw [treeAt, hΛt]
+      change WitnessTree.labelOf ((List.range t).foldr
+        (fun s τ => match Λ s with
+          | none => τ
+          | some i => WitnessTree.attachBelow (treeElig vbl) (s, i) τ)
+        (WitnessTree.mk (t, i) [])) = (t, i)
+      rw [labelOf_foldr_treeAt vbl]
+      rfl
+
+/-- The List→Multiset coercion commutes with `map` (no `Multiset.coe_map` in mathlib). -/
+private theorem coe_map_multiset {α β : Type u} (f : α → β) (l : List α) :
+    (l.map f : Multiset β) = (l : Multiset α).map f := by
+  induction l with
+  | nil => rfl
+  | cons a l ih => simp
+
+/-- `forgetTime` maps the preorder labels pointwise (projection of the label pairs). -/
+private theorem labels_forgetTime (τ : WitnessTree (ℕ × ι)) :
+    WitnessTree.labels (forgetTime τ) = (WitnessTree.labels τ).map (fun p => p.2) := by
+  refine WitnessTree.rec
+    (motive_1 := fun τ => WitnessTree.labels (forgetTime τ) =
+      (WitnessTree.labels τ).map (fun p => p.2))
+    (motive_2 := fun cs => ∀ c ∈ cs, WitnessTree.labels (forgetTime c) =
+      (WitnessTree.labels c).map (fun p => p.2))
+    (fun p cs ih => ?_) (by intro c hc; cases hc) (fun c cs ihc ihcs => ?_) τ
+  · simp [forgetTime, WitnessTree.labels]
+    rw [List.flatMap_map, List.map_flatMap]
+    apply List.flatMap_congr
+    intro c hc
+    exact ih c hc
+  · intro c' hc'
+    rw [List.mem_cons] at hc'
+    rcases hc' with hEq | hIn
+    · subst c'
+      exact ihc
+    · exact ihcs c' hIn
+
+/-- Multiset form of `labels_forgetTime` (the fold invariant uses the Multiset count). -/
+private theorem labels_forgetTime_multiset (τ : WitnessTree (ℕ × ι)) :
+    (WitnessTree.labels (forgetTime τ) : Multiset ι) =
+      (WitnessTree.labels τ : Multiset (ℕ × ι)).map (fun p => p.2) := by
+  rw [← coe_map_multiset (fun p : ℕ × ι => p.2) (WitnessTree.labels τ)]
+  exact congrArg (fun l : List ι => (l : Multiset ι)) (labels_forgetTime τ)
+
+/-- One insertion of an `a`-entry: attaches (the seed's `a`-vertex stays eligible via
+`treeElig`'s equality disjunct), adds exactly one `a`-labeled vertex, keeps an `a`-vertex. -/
+private theorem step_count_of_eq [DecidableEq ι] {a : ι} {u : ℕ}
+    (τ : WitnessTree (ℕ × ι))
+    (hA : ∃ p, ∃ hp : WitnessTree.ValidPath τ p, (WitnessTree.labelAt hp).2 = a) :
+    (∃ p, ∃ hp : WitnessTree.ValidPath (WitnessTree.attachBelow (treeElig vbl) (u, a) τ) p,
+      (WitnessTree.labelAt hp).2 = a) ∧
+    (WitnessTree.labels (forgetTime (WitnessTree.attachBelow (treeElig vbl) (u, a) τ)) :
+        Multiset ι).count a =
+      (WitnessTree.labels (forgetTime τ) : Multiset ι).count a + 1 := by
+  constructor
+  · rcases hA with ⟨p, hp, hlab⟩
+    rcases WitnessTree.labelAt_attachBelow (elig := treeElig vbl) (i := (u, a))
+      (τ := τ) (p := p) hp with ⟨hp', hlab'⟩
+    exact ⟨p, hp', by simpa [hlab'] using hlab⟩
+  · rcases hA with ⟨p, hp, hlab⟩
+    have hdne : WitnessTree.deepestEligible (treeElig vbl) (u, a) τ ≠ none := by
+      intro hd
+      rw [WitnessTree.deepestEligible_eq_none] at hd
+      exact hd p hp (Or.inl (by simpa using hlab.symm))
+    rcases Option.ne_none_iff_exists.mp hdne with ⟨d, hd⟩
+    have hlab' : (WitnessTree.labels (WitnessTree.attachBelow (treeElig vbl) (u, a) τ) :
+        Multiset (ℕ × ι)) = insert (u, a) (WitnessTree.labels τ : Multiset (ℕ × ι)) := by
+      exact WitnessTree.labels_attachBelow (elig := treeElig vbl) (i := (u, a))
+        (τ := τ) (d := d) hd.symm
+    calc
+      (WitnessTree.labels (forgetTime (WitnessTree.attachBelow (treeElig vbl) (u, a) τ)) :
+          Multiset ι).count a =
+          ((WitnessTree.labels (WitnessTree.attachBelow (treeElig vbl) (u, a) τ) :
+              Multiset (ℕ × ι)).map (fun p => p.2)).count a := by
+            rw [labels_forgetTime_multiset]
+      _ = ((insert (u, a) (WitnessTree.labels τ : Multiset (ℕ × ι))).map
+          (fun p => p.2)).count a := by
+            rw [hlab']
+      _ = (Multiset.cons a ((WitnessTree.labels τ : Multiset (ℕ × ι)).map
+          (fun p => p.2))).count a := by
+            rw [Multiset.insert_eq_cons, Multiset.map_cons]
+      _ = ((WitnessTree.labels τ : Multiset (ℕ × ι)).map (fun p => p.2)).count a + 1 := by
+            rw [Multiset.count_cons_self]
+      _ = (WitnessTree.labels (forgetTime τ) : Multiset ι).count a + 1 := by
+            rw [← labels_forgetTime_multiset]
+
+/-- One insertion of a non-`a` entry does not change the `a`-count (and keeps an
+`a`-vertex), whether or not it attaches. -/
+private theorem step_count_of_ne [DecidableEq ι] {a : ι} {u : ℕ} {i : ι}
+    (hi : i ≠ a) (τ : WitnessTree (ℕ × ι))
+    (hA : ∃ p, ∃ hp : WitnessTree.ValidPath τ p, (WitnessTree.labelAt hp).2 = a) :
+    (∃ p, ∃ hp : WitnessTree.ValidPath (WitnessTree.attachBelow (treeElig vbl) (u, i) τ) p,
+      (WitnessTree.labelAt hp).2 = a) ∧
+    (WitnessTree.labels (forgetTime (WitnessTree.attachBelow (treeElig vbl) (u, i) τ)) :
+        Multiset ι).count a =
+      (WitnessTree.labels (forgetTime τ) : Multiset ι).count a := by
+  constructor
+  · rcases hA with ⟨p, hp, hlab⟩
+    rcases WitnessTree.labelAt_attachBelow (elig := treeElig vbl) (i := (u, i))
+      (τ := τ) (p := p) hp with ⟨hp', hlab'⟩
+    exact ⟨p, hp', by simpa [hlab'] using hlab⟩
+  · by_cases hdne : WitnessTree.deepestEligible (treeElig vbl) (u, i) τ = none
+    · rw [WitnessTree.attachBelow_eq_self_of_deepestEligible_none
+        (elig := treeElig vbl) (i := (u, i)) (τ := τ) hdne]
+    · rcases Option.ne_none_iff_exists.mp hdne with ⟨d, hd⟩
+      have hlab' : (WitnessTree.labels (WitnessTree.attachBelow (treeElig vbl) (u, i) τ) :
+          Multiset (ℕ × ι)) = insert (u, i) (WitnessTree.labels τ : Multiset (ℕ × ι)) := by
+        exact WitnessTree.labels_attachBelow (elig := treeElig vbl) (i := (u, i))
+          (τ := τ) (d := d) hd.symm
+      calc
+        (WitnessTree.labels (forgetTime (WitnessTree.attachBelow (treeElig vbl) (u, i) τ)) :
+            Multiset ι).count a =
+            ((WitnessTree.labels (WitnessTree.attachBelow (treeElig vbl) (u, i) τ) :
+                Multiset (ℕ × ι)).map (fun p => p.2)).count a := by
+              rw [labels_forgetTime_multiset]
+        _ = ((insert (u, i) (WitnessTree.labels τ : Multiset (ℕ × ι))).map
+            (fun p => p.2)).count a := by
+              rw [hlab']
+        _ = (Multiset.cons i ((WitnessTree.labels τ : Multiset (ℕ × ι)).map
+            (fun p => p.2))).count a := by
+              rw [Multiset.insert_eq_cons, Multiset.map_cons]
+        _ = ((WitnessTree.labels τ : Multiset (ℕ × ι)).map (fun p => p.2)).count a := by
+              rw [Multiset.count_cons_of_ne (Ne.symm hi)]
+        _ = (WitnessTree.labels (forgetTime τ) : Multiset ι).count a := by
+              rw [← labels_forgetTime_multiset]
+
+/-- The fold invariant: each genuine `a`-entry processed adds exactly one `a`-labeled
+vertex, so the final `a`-count is the seed count plus the number of `a`-entries in the
+list; an `a`-vertex always exists once the seed has one. -/
+private theorem foldr_count_label [DecidableEq ι] {Λ : ℕ → Option ι} {a : ι} (l : List ℕ)
+    (σ : WitnessTree (ℕ × ι)) :
+    (∃ p, ∃ hp : WitnessTree.ValidPath σ p, (WitnessTree.labelAt hp).2 = a) →
+      (∃ p, ∃ hp : WitnessTree.ValidPath (buildBelow vbl Λ l σ) p,
+        (WitnessTree.labelAt hp).2 = a) ∧
+      (WitnessTree.labels (forgetTime (buildBelow vbl Λ l σ)) : Multiset ι).count a =
+        (WitnessTree.labels (forgetTime σ) : Multiset ι).count a +
+          (l.filter (fun u => Λ u = some a)).length := by
+  intro hA
+  induction l generalizing σ with
+  | nil =>
+      constructor
+      · simpa [buildBelow] using hA
+      · simp [buildBelow]
+  | cons u l ih =>
+      rw [buildBelow, List.foldr_cons]
+      cases hΛu : Λ u with
+      | none =>
+          rw [List.filter_cons_of_neg (pa := by simp [hΛu])]
+          change (∃ p, ∃ hp : WitnessTree.ValidPath (buildBelow vbl Λ l σ) p,
+              (WitnessTree.labelAt hp).2 = a) ∧
+            (WitnessTree.labels (forgetTime (buildBelow vbl Λ l σ)) : Multiset ι).count a =
+              (WitnessTree.labels (forgetTime σ) : Multiset ι).count a +
+                (l.filter (fun u => Λ u = some a)).length
+          exact ih σ hA
+      | some i =>
+          by_cases hia : i = a
+          · subst i
+            have hih := ih σ hA
+            have hs := step_count_of_eq vbl (a := a) (u := u)
+              (τ := buildBelow vbl Λ l σ) (hA := hih.1)
+            rw [buildBelow] at hih hs
+            constructor
+            · exact hs.1
+            · rw [hs.2, hih.2]
+              rw [List.filter_cons_of_pos (pa := by simp [hΛu])]
+              simp
+              omega
+          · have hih := ih σ hA
+            have hs := step_count_of_ne vbl (hi := hia) (a := a) (u := u) (i := i)
+              (τ := buildBelow vbl Λ l σ) (hA := hih.1)
+            rw [buildBelow] at hih hs
+            constructor
+            · exact hs.1
+            · rw [hs.2, hih.2]
+              rw [List.filter_cons_of_neg (pa := by simp [hΛu, hia])]
+
+/-! ### Occurrence-count comparison (small list facts) -/
+
+private theorem length_filter_range_succ_lt [DecidableEq ι] {Λ : ℕ → Option ι} {s : ℕ}
+    {a : ι} (hΛs : Λ s = some a) :
+    ((List.range s).filter (fun u => Λ u = some a)).length <
+      ((List.range (s + 1)).filter (fun u => Λ u = some a)).length := by
+  rw [List.range_succ, List.filter_append, List.length_append]
+  have hlen : (List.filter (fun u => Λ u = some a) [s]).length = 1 := by
+    rw [List.filter_cons_of_pos]
+    · simp
+    · simpa using hΛs
+  rw [hlen]
+  omega
+
+private theorem length_filter_range_mono [DecidableEq ι] {Λ : ℕ → Option ι} {n m : ℕ}
+    {a : ι} (h : n ≤ m) :
+    ((List.range n).filter (fun u => Λ u = some a)).length ≤
+      ((List.range m).filter (fun u => Λ u = some a)).length := by
+  induction h with
+  | refl => rfl
+  | step h ih =>
+      exact le_trans ih (by
+        rw [List.range_succ, List.filter_append, List.length_append]
+        omega)
+
+/-- The number of `a`-occurrences up to time `t` strictly exceeds that up to `s` when
+`s < t` and `Λ s = some a` (the `r`-th vs `r'`-th occurrence comparison). -/
+private theorem length_filter_range_lt [DecidableEq ι] {Λ : ℕ → Option ι} {s t : ℕ}
+    {a : ι} (hst : s < t) (hΛs : Λ s = some a) :
+    ((List.range s).filter (fun u => Λ u = some a)).length <
+      ((List.range t).filter (fun u => Λ u = some a)).length :=
+  lt_of_lt_of_le (length_filter_range_succ_lt hΛs)
+    (length_filter_range_mono (m := t) (Nat.succ_le_of_lt hst))
+
+/-! ### Public statements (Prop 12.1) -/
+
+/-- **The r-th occurrence A-count**: when `Λ t = some a`, the occurring abstract tree
+`forgetTime (treeAt vbl Λ t)` contains exactly one `a`-labeled vertex per `a`-occurrence
+at or before `t`. -/
+theorem treeAt_count_label [DecidableEq ι] [Inhabited ι] {Λ : ℕ → Option ι} {t : ℕ}
+    {a : ι} (ht : Λ t = some a) :
+    (WitnessTree.labels (forgetTime (treeAt vbl Λ t)) : Multiset ι).count a =
+      ((List.range t).filter (fun u => Λ u = some a)).length + 1 := by
+  unfold treeAt
+  simp only [ht]
+  change Multiset.count a
+      ↑(forgetTime (buildBelow vbl Λ (List.range t) (WitnessTree.mk (t, a) []))).labels =
+    (List.filter (fun u ↦ Λ u = some a) (List.range t)).length + 1
+  rw [(foldr_count_label vbl (Λ := Λ) (a := a) (l := List.range t)
+    (σ := WitnessTree.mk (t, a) []) ⟨[], .root, rfl⟩).2]
+  simp [forgetTime, WitnessTree.labels]
+  omega
+
+/-! ### Prop 12.1, the two-case argument on the time-labeled side -/
+
+/-- **Prop 12.1, the two-case argument on the time-labeled side** (symmetric lemma): different
+root labels, or — for the same label `a` — different `a`-counts. -/
+private theorem treeAt_forgetTime_injective_of_lt [DecidableEq ι] [Inhabited ι]
+    {Λ : ℕ → Option ι} {s t : ℕ} (hst : s < t) (hs : Λ s ≠ none) (ht : Λ t ≠ none) :
+    forgetTime (treeAt vbl Λ s) ≠ forgetTime (treeAt vbl Λ t) := by
+  rcases Option.ne_none_iff_exists.mp hs with ⟨i, hsi⟩
+  rcases Option.ne_none_iff_exists.mp ht with ⟨j, htj⟩
+  by_cases hij : i = j
+  · subst j
+    intro heq
+    have hs' := treeAt_count_label vbl (t := s) (a := i) (ht := hsi.symm)
+    have ht' := treeAt_count_label vbl (t := t) (a := i) (ht := htj.symm)
+    have hc : ((List.range s).filter (fun u => Λ u = some i)).length + 1 =
+        ((List.range t).filter (fun u => Λ u = some i)).length + 1 := by
+      rw [← hs', ← ht']
+      exact congrArg (fun τ => (WitnessTree.labels τ : Multiset ι).count i) heq
+    have hlt : ((List.range s).filter (fun u => Λ u = some i)).length <
+        ((List.range t).filter (fun u => Λ u = some i)).length :=
+      length_filter_range_lt hst hsi.symm
+    omega
+  · intro heq
+    have hi' : WitnessTree.labelOf (forgetTime (treeAt vbl Λ s)) = i := by
+      rw [labelOf_forgetTime, treeAt_root_label vbl hsi.symm]
+    have hj' : WitnessTree.labelOf (forgetTime (treeAt vbl Λ t)) = j := by
+      rw [labelOf_forgetTime, treeAt_root_label vbl htj.symm]
+    exact hij (by rw [← hi', ← hj', heq])
+
+/-- **Prop 12.1**: distinct genuine times give distinct occurring trees after forgetting
+the time (60.1's injectivity input, at the abstract-tree level). -/
+theorem treeAt_forgetTime_injective [DecidableEq ι] [Inhabited ι] {Λ : ℕ → Option ι}
+    {s t : ℕ} (hne : s ≠ t) (hs : Λ s ≠ none) (ht : Λ t ≠ none) :
+    forgetTime (treeAt vbl Λ s) ≠ forgetTime (treeAt vbl Λ t) := by
+  rcases Nat.lt_or_gt_of_ne hne with hst | hts
+  · exact treeAt_forgetTime_injective_of_lt vbl hst hs ht
+  · exact (treeAt_forgetTime_injective_of_lt vbl hts ht hs).symm
+
+/-- Bonus (trivial): the time-labeled `treeAt` itself is injective — the roots carry the
+times (`treeAt_root_label'`). -/
+theorem treeAt_injective [DecidableEq ι] [Inhabited ι] {Λ : ℕ → Option ι} {s t : ℕ}
+    (hne : s ≠ t) :
+    treeAt vbl Λ s ≠ treeAt vbl Λ t := by
+  intro h
+  have hl := congrArg (fun τ : WitnessTree (ℕ × ι) => WitnessTree.labelOf τ) h
+  rw [treeAt_root_label' vbl Λ s, treeAt_root_label' vbl Λ t] at hl
+  exact hne (Prod.ext_iff.mp hl).1
+
+/-- **Prop 12.1 (60.1's form)**: distinct stopping-time predecessors give distinct
+occurring (abstract) trees. `log_ne_none_iff_lt_R` lifts the `t < R` guards. -/
+theorem T_injective [DecidableEq ι] [Inhabited ι] {ω : ΩN N Ω} {s t : ℕ} (hne : s ≠ t)
+    (hs : s < R vbl A pick hpick ω) (ht : t < R vbl A pick hpick ω) :
+    T vbl A pick hpick ω s ≠ T vbl A pick hpick ω t := by
+  unfold T
+  exact treeAt_forgetTime_injective vbl hne
+    ((log_ne_none_iff_lt_R vbl A pick hpick ω).2 hs)
+    ((log_ne_none_iff_lt_R vbl A pick hpick ω).2 ht)
+
+end TreeAtInjective
 
 end MoserTardos
