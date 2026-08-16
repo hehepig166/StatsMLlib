@@ -83,6 +83,18 @@ occurring tree `T`.
   fold induction `foldr_depthStrict_timeInject` over `buildBelow`, the one-insertion
   steps `attachBelow_depthStrict_step`/`attachBelow_newVertex_unique`, and the
   old-or-new path glue `attachBelow_old_or_new`.
+* `forgetTime_getElem?_of`/`validPath_of_forgetTime`/`labelAt_cast`/
+  `labelAt_of_forgetTime` (30.7's inputs): the reverse transport — an abstract child of
+  the `forgetTime` image lifts to a time-labeled child, a valid path in the image lifts
+  to a valid path in the time-labeled tree (classical), and the lifted path carries the
+  same label.
+* `treeAt_isGood`/`T_isGood` (30.7, Prop 10.1 + Cor 11.2 transported): the witness tree
+  of the log prefix is good — properness (30.4) plus same-depth disjointness (30.5)
+  through the path lift. Unconditional: both ingredients hold for every `Λ`, so no
+  `t < R` guard.
+* `treeAt_size_le`/`T_size_le`/`T_size_le_N` (30.7): the occurring tree has at most
+  `t + 1` vertices (each reverse-scan step adds at most one vertex, 30.2's
+  `size_attachBelow`), hence at most `N` when `t < R` (20.3's `R_le`).
 
 ## References
 
@@ -2717,5 +2729,161 @@ theorem vbl_disjoint_of_same_depth [DecidableEq ι] [Inhabited ι] {Λ : ℕ →
     omega
 
 end TreeAtDepth
+
+/-! ## Occurring trees are good and small (30.7): the IsGood transport + size bounds -/
+
+section TreeAtGood
+
+variable {ι : Type u}
+variable {κ : Type u} [DecidableEq κ]
+variable {Ω : κ → Type v}
+variable {N : ℕ}
+variable (vbl : ι → Finset κ)
+variable (A : ι → Set (Π j, Ω j))
+variable (pick : {S : Set ι // S.Nonempty} → ι)
+variable (hpick : ∀ S, pick S ∈ S.1)
+
+/-! ## forgetTime path transport, reverse direction (30.7) -/
+
+/-- The reverse of 30.3's `forgetTime_getElem?`: an abstract child of the `forgetTime`
+image comes from a time-labeled child. -/
+theorem forgetTime_getElem?_of {τ : WitnessTree (ℕ × ι)} {i : ℕ} {c' : WitnessTree ι}
+    (hc' : (forgetTime τ).childrenOf[i]? = some c') :
+    ∃ c : WitnessTree (ℕ × ι), τ.childrenOf[i]? = some c ∧ forgetTime c = c' := by
+  rw [childrenOf_forgetTime, List.getElem?_map, Option.map_eq_some_iff] at hc'
+  exact hc'
+
+/-- A valid path in the `forgetTime` image lifts to a valid path in the time-labeled tree
+(the same child-index list; the lifted path visits the preimage vertices). Data-valued like
+`ValidPath`; match the PATH first (30.1's pattern). The child witness is
+`Classical.choose` (the `Exists` cannot be cased into the Type-valued `ValidPath` — cf.
+the 30.3 Survey's flag; note the choose is INLINED here, not wrapped in a def — a wrapper
+breaks defeq at the instances transparency, compile-verified). The recursive call receives
+the cast of `hvp` along `forgetTime c = c'` (explicit `cast (congrArg …)` — the `▸`
+notation fails to compute the motive here, compile-verified). -/
+noncomputable def validPath_of_forgetTime {τ : WitnessTree (ℕ × ι)} {p : List ℕ}
+    (hp : WitnessTree.ValidPath (forgetTime τ) p) : WitnessTree.ValidPath τ p :=
+  match p with
+  | [] => .root
+  | i :: p' =>
+      match hp with
+      | .cons i _ hc' hvp =>
+          .cons i (Classical.choose (forgetTime_getElem?_of hc'))
+            (Classical.choose_spec (forgetTime_getElem?_of hc')).1
+            (validPath_of_forgetTime
+              (cast (congrArg (fun x => WitnessTree.ValidPath x p')
+                (Classical.choose_spec (forgetTime_getElem?_of hc')).2.symm) hvp))
+
+/-- Labels survive casts of the tree along an equality (the glue for transporting labels
+through the lift's preimage cast). Stated in the `cast (congrArg …)` form to match the
+lift's inner cast exactly (the `▸` form is not defeq — different motives). -/
+theorem labelAt_cast {τ τ' : WitnessTree ι} (h : τ = τ') {p : List ℕ}
+    (hp : WitnessTree.ValidPath τ p) :
+    WitnessTree.labelAt
+        (cast (congrArg (fun x => WitnessTree.ValidPath x p) h) hp) =
+      WitnessTree.labelAt hp := by
+  subst h
+  rfl
+
+/-- The lifted path carries the same label: the abstract label at `hp` is the event
+component of the time-labeled label at the lift. The single transport lemma 30.7's
+`IsGood` proof consumes. -/
+theorem labelAt_of_forgetTime {τ : WitnessTree (ℕ × ι)} {p : List ℕ}
+    (hp : WitnessTree.ValidPath (forgetTime τ) p) :
+    (WitnessTree.labelAt (validPath_of_forgetTime hp)).2 = WitnessTree.labelAt hp := by
+  induction p generalizing τ with
+  | nil =>
+      cases hp with
+      | root => simp [validPath_of_forgetTime, labelOf_forgetTime]
+  | cons i p' ih =>
+      cases hp with
+      | cons i _ hc' hvp =>
+          rw [validPath_of_forgetTime, WitnessTree.labelAt_cons, WitnessTree.labelAt_cons]
+          have hih := ih (τ := Classical.choose (forgetTime_getElem?_of hc'))
+            (cast (congrArg (fun x => WitnessTree.ValidPath x p')
+              (Classical.choose_spec (forgetTime_getElem?_of hc')).2.symm) hvp)
+          have hl := labelAt_cast (Classical.choose_spec (forgetTime_getElem?_of hc')).2.symm
+            hvp
+          simpa [← hl] using hih
+
+/-! ## Occurring trees are good (30.7): Prop 10.1 + Cor 11.2 transported -/
+
+/-- **30.7 headline** (abstract, unconditional): the witness tree built from the log
+prefix is good — properness by Prop 10.1 (30.4), same-depth disjointness by Cor 11.2
+(30.5, the integrated `vbl_disjoint_of_same_depth`) transported through the path lift.
+No `t < R` needed: both ingredients hold for every `Λ` (the dummy root breaks neither). -/
+theorem treeAt_isGood [DecidableEq ι] [Inhabited ι] {Λ : ℕ → Option ι} {t : ℕ} :
+    WitnessTree.IsGood vbl (forgetTime (treeAt vbl Λ t)) := by
+  refine ⟨treeAt_proper vbl, ?_⟩
+  intro p q hp hq hne hd
+  have hdisj : Disjoint (vbl (WitnessTree.labelAt (validPath_of_forgetTime hp)).2)
+      (vbl (WitnessTree.labelAt (validPath_of_forgetTime hq)).2) :=
+    vbl_disjoint_of_same_depth vbl (validPath_of_forgetTime hp)
+      (validPath_of_forgetTime hq) hne hd
+  rw [← labelAt_of_forgetTime hp, ← labelAt_of_forgetTime hq]
+  exact hdisj
+
+/-- **The 40.3 form**: the occurring tree `T … ω t` is good. Unconditional (the coupling's
+`t < R` guard serves other purposes — log genuineness — not goodness). -/
+theorem T_isGood [DecidableEq ι] [Inhabited ι] {ω : ΩN N Ω} {t : ℕ} :
+    WitnessTree.IsGood vbl (T vbl A pick hpick ω t) := by
+  unfold T
+  exact treeAt_isGood vbl
+
+/-! ## Occurring trees are small (30.7): size ≤ t + 1 -/
+
+/-- The reverse-scan fold grows the size by at most the length of the scanned list. -/
+private theorem foldr_size_le [DecidableEq ι] {Λ : ℕ → Option ι} :
+    ∀ l : List ℕ, ∀ τ : WitnessTree (ℕ × ι),
+      WitnessTree.size (l.foldr (fun s τ => match Λ s with
+        | none => τ
+        | some i => WitnessTree.attachBelow (treeElig vbl) (s, i) τ) τ) ≤
+        WitnessTree.size τ + l.length := by
+  intro l
+  induction l with
+  | nil => intro τ; simp
+  | cons s l ih =>
+      intro τ
+      rw [List.foldr_cons]
+      cases h : Λ s with
+      | none =>
+          simp only [List.length_cons]
+          have hi := ih τ
+          omega
+      | some i =>
+          simp only [List.length_cons]
+          have hs := WitnessTree.size_attachBelow (elig := treeElig vbl) (i := (s, i))
+            (τ := l.foldr (fun s τ => match Λ s with
+              | none => τ
+              | some i => WitnessTree.attachBelow (treeElig vbl) (s, i) τ) τ)
+          have hi := ih τ
+          omega
+
+/-- **30.7 headline** (size): each reverse-scan step adds at most one vertex (30.2's
+`size_attachBelow`), the seed is a single root — so `size (treeAt vbl Λ t) ≤ t + 1`. -/
+theorem treeAt_size_le [DecidableEq ι] [Inhabited ι] {Λ : ℕ → Option ι} {t : ℕ} :
+    WitnessTree.size (treeAt vbl Λ t) ≤ t + 1 := by
+  unfold treeAt
+  refine Nat.le_trans (foldr_size_le vbl (List.range t)
+    (match Λ t with
+      | none => WitnessTree.mk (t, default) []
+      | some i => WitnessTree.mk (t, i) [])) ?_
+  cases h : Λ t <;> simp [WitnessTree.size_mk, List.length_range] <;> omega
+
+/-- The occurring tree `T … ω t` has at most `t + 1` vertices. -/
+theorem T_size_le [DecidableEq ι] [Inhabited ι] {ω : ΩN N Ω} {t : ℕ} :
+    WitnessTree.size (T vbl A pick hpick ω t) ≤ t + 1 := by
+  unfold T
+  simpa [size_forgetTime] using treeAt_size_le vbl
+
+/-- 40.3's `size τ ≤ N` input: for `t < R ω` the occurring tree fits the table
+(`t < R ≤ N` via 20.3's `R_le`). -/
+theorem T_size_le_N [DecidableEq ι] [Inhabited ι] {ω : ΩN N Ω} {t : ℕ}
+    (ht : t < R vbl A pick hpick ω) :
+    WitnessTree.size (T vbl A pick hpick ω t) ≤ N := by
+  refine Nat.le_trans (T_size_le vbl A pick hpick) ?_
+  exact Nat.le_trans (Nat.succ_le_of_lt ht) (R_le vbl A pick hpick ω)
+
+end TreeAtGood
 
 end MoserTardos
