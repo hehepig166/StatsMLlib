@@ -67,6 +67,10 @@ occurring tree `T`.
   through the time-stripping), `forgetTime_getElem?`/`validPath_forgetTime`/
   `treeAt_forgetTime`/`labelAt_forgetTime` (child access, paths, subtrees, and labels
   transport).
+* `treeAt_proper`/`treeAt_pair_proper` (30.4, Prop 10.1): the witness tree of a log
+  prefix is proper — the abstract form `treeAt_proper` (for `forgetTime (treeAt vbl Λ t)`,
+  the form `T` and 30.7 consume) and the pair-level bonus `treeAt_pair_proper` (for
+  `treeAt vbl Λ t`), each via a one-insertion-step lemma plus a fold induction.
 
 ## References
 
@@ -1259,6 +1263,225 @@ theorem T_root_label [DecidableEq ι] [Inhabited ι] {ω : ΩN N Ω} {t : ℕ} {
     WitnessTree.labelOf (T vbl A pick hpick ω t) = i := by
   unfold T
   rw [labelOf_forgetTime, treeAt_root_label vbl h]
+
+/-! ## Properness of the construction (30.4): Prop 10.1 -/
+
+/-- Definitional copy of 30.2's `maxOption` (namespace-private: invisible outside
+`namespace WitnessTree` even in this file), so the fold terms inside the
+`deepestEligible`/`attachBelow` equation lemmas are definitionally equal to the folds
+built with this copy. -/
+private def mtMaxOption (m o : Option ℕ) : Option ℕ :=
+  match m, o with
+  | none, o => o
+  | m, none => m
+  | some a, some b => some (max a b)
+
+/-- The `attachBelow` equation, re-expressed with the local `mtMaxOption` (definitionally
+equal to 30.2's private `maxOption`, so `rfl` closes it after the equation-lemma rewrite). -/
+private lemma attachBelow_mk_treeElig [DecidableEq ι] (a : ℕ × ι) {s : ℕ} {i : ι}
+    (cs : List (WitnessTree (ℕ × ι))) :
+    WitnessTree.attachBelow (treeElig vbl) (s, i) (WitnessTree.mk a cs) =
+      (let d := cs.foldl (fun m c => mtMaxOption m
+        ((WitnessTree.deepestEligible (treeElig vbl) (s, i) c).map (· + 1))) none
+      match d with
+      | none =>
+          if treeElig vbl (s, i) a then
+            WitnessTree.mk a (cs ++ [WitnessTree.mk (s, i) []])
+          else WitnessTree.mk a cs
+      | some dd => WitnessTree.mk a (WitnessTree.attachInFirst (treeElig vbl) (s, i) dd cs)) := by
+  rw [WitnessTree.attachBelow.eq_1]
+  rfl
+
+/-- The `deepestEligible` equation, re-expressed with the local `mtMaxOption`. -/
+private lemma deepestEligible_mk_treeElig [DecidableEq ι] (a : ℕ × ι) {s : ℕ} {i : ι}
+    (cs : List (WitnessTree (ℕ × ι))) :
+    WitnessTree.deepestEligible (treeElig vbl) (s, i) (WitnessTree.mk a cs) =
+      (let d := cs.foldl (fun m c => mtMaxOption m
+        ((WitnessTree.deepestEligible (treeElig vbl) (s, i) c).map (· + 1))) none
+      if treeElig vbl (s, i) a then some (d.getD 0) else d) := by
+  rw [WitnessTree.deepestEligible.eq_1]
+  rfl
+
+/-- Unpack `Proper (forgetTime (mk a cs))` into the child-label Nodup and the
+per-child properness of the `forgetTime` images. -/
+private lemma proper_mk_forgetTime_split {a : ℕ × ι} {cs : List (WitnessTree (ℕ × ι))}
+    (hτ : WitnessTree.Proper (forgetTime (WitnessTree.mk a cs))) :
+    ((cs.map forgetTime).map WitnessTree.labelOf).Nodup ∧
+      (∀ d ∈ cs, WitnessTree.Proper (forgetTime d)) := by
+  have h := (WitnessTree.proper_mk a.2 (cs.map forgetTime)).mp (by simpa [forgetTime] using hτ)
+  exact ⟨h.1, fun d hd => h.2 (forgetTime d) (by rw [List.mem_map]; exact ⟨d, hd, rfl⟩)⟩
+
+/-- The abstract child-label list is unchanged under the `attachInFirst` step. -/
+private lemma forgetTime_attachInFirst_map_labelOf [DecidableEq ι] {s : ℕ} {i : ι}
+    {dd : ℕ} (cs : List (WitnessTree (ℕ × ι))) :
+    ((WitnessTree.attachInFirst (treeElig vbl) (s, i) dd cs).map forgetTime).map
+        WitnessTree.labelOf = (cs.map forgetTime).map WitnessTree.labelOf := by
+  induction cs with
+  | nil => simp [WitnessTree.attachInFirst]
+  | cons c cs ih =>
+      by_cases hd : WitnessTree.deepestEligible (treeElig vbl) (s, i) c = some (dd - 1)
+      · simp [WitnessTree.attachInFirst, hd, labelOf_forgetTime, labelOf_attachBelow]
+      · simp [WitnessTree.attachInFirst, hd, ih, labelOf_forgetTime]
+
+/-- Recursive properness of the `attachInFirst` step at the abstract level: the kept
+children are proper by hypothesis, the replaced child by the induction hypothesis. -/
+private lemma forgetTime_attachInFirst_proper [DecidableEq ι] {s : ℕ} {i : ι}
+    {dd : ℕ} (cs : List (WitnessTree (ℕ × ι)))
+    (hih : ∀ c ∈ cs, WitnessTree.Proper (forgetTime c) →
+      WitnessTree.Proper (forgetTime (WitnessTree.attachBelow (treeElig vbl) (s, i) c)))
+    (hproper : ∀ c ∈ cs, WitnessTree.Proper (forgetTime c)) :
+    ∀ c' ∈ (WitnessTree.attachInFirst (treeElig vbl) (s, i) dd cs).map forgetTime,
+      WitnessTree.Proper c' := by
+  induction cs with
+  | nil => simp [WitnessTree.attachInFirst]
+  | cons c cs ih =>
+      by_cases hd : WitnessTree.deepestEligible (treeElig vbl) (s, i) c = some (dd - 1)
+      · simp only [WitnessTree.attachInFirst, hd, if_true]
+        intro c' hc'
+        rw [List.mem_map] at hc'; rcases hc' with ⟨d, hdmem, rfl⟩
+        rw [List.mem_cons] at hdmem
+        rcases hdmem with hEq | hdmem
+        · subst d
+          exact hih c (by simp) (hproper c (by simp))
+        · exact hproper d (by simp [hdmem])
+      · simp only [WitnessTree.attachInFirst, hd, if_false]
+        intro c' hc'
+        rw [List.mem_map] at hc'; rcases hc' with ⟨d, hdmem, rfl⟩
+        rw [List.mem_cons] at hdmem
+        rcases hdmem with hEq | hdmem
+        · subst d
+          exact hproper c (by simp)
+        · exact ih (fun c₀ hc₀ => hih c₀ (by simp [hc₀]))
+            (fun c₀ hc₀ => hproper c₀ (by simp [hc₀])) (forgetTime d)
+            (by rw [List.mem_map]; exact ⟨d, hdmem, rfl⟩)
+
+/-- One insertion step preserves abstract properness: if the `forgetTime`-image of `τ`
+is proper, so is that of `attachBelow (treeElig vbl) (s, i) τ`. This is where the notes'
+self-loop argument (Prop 10.1) lives. -/
+private theorem forgetTime_attachBelow_proper [DecidableEq ι] {s : ℕ} {i : ι}
+    (τ : WitnessTree (ℕ × ι)) (hτ : WitnessTree.Proper (forgetTime τ)) :
+    WitnessTree.Proper (forgetTime (WitnessTree.attachBelow (treeElig vbl) (s, i) τ)) := by
+  refine WitnessTree.rec
+      (motive_1 := fun τ => WitnessTree.Proper (forgetTime τ) →
+        WitnessTree.Proper (forgetTime (WitnessTree.attachBelow (treeElig vbl) (s, i) τ)))
+      (motive_2 := fun cs => ∀ c ∈ cs, WitnessTree.Proper (forgetTime c) →
+        WitnessTree.Proper (forgetTime (WitnessTree.attachBelow (treeElig vbl) (s, i) c)))
+      ?_ ?_ ?_ τ hτ
+  · intro a cs ih hτ
+    cases hd : cs.foldl (fun m c => mtMaxOption m
+        ((WitnessTree.deepestEligible (treeElig vbl) (s, i) c).map (· + 1))) none with
+    | none =>
+        by_cases ha : treeElig vbl (s, i) a
+        · rcases proper_mk_forgetTime_split hτ with ⟨hnodup, hproper⟩
+          have hdisj : List.Disjoint ((cs.map forgetTime).map WitnessTree.labelOf) [i] := by
+            rw [List.disjoint_left]; intro x hx1 hx2
+            rw [List.mem_singleton] at hx2; subst x
+            rw [List.mem_map] at hx1; rcases hx1 with ⟨c, hc, hcl⟩
+            rw [List.mem_map] at hc; rcases hc with ⟨c₀, hc₀, rfl⟩
+            have hc₀i : (WitnessTree.labelOf c₀).2 = i := by
+              simpa [labelOf_forgetTime] using hcl
+            rcases (List.mem_iff_getElem?).mp hc₀ with ⟨j, hj⟩
+            have helig : treeElig vbl (s, i) (WitnessTree.labelOf c₀) :=
+              Or.inl (by simpa using hc₀i.symm)
+            have hSome :
+                WitnessTree.deepestEligible (treeElig vbl) (s, i)
+                  (WitnessTree.mk a cs) = some 0 := by
+              rw [deepestEligible_mk_treeElig vbl a cs]; simp [hd, ha]
+            have hle : WitnessTree.depth (WitnessTree.mk a cs) [j] ≤ 0 :=
+              ((WitnessTree.deepestEligible_eq_some (elig := treeElig vbl) (i := (s, i))
+                (τ := WitnessTree.mk a cs) (d := 0)).mp hSome).2 [j]
+                (.cons j c₀ (by simpa using hj) WitnessTree.ValidPath.root)
+                (by simpa [WitnessTree.labelAt_cons] using helig)
+            simp [WitnessTree.depth] at hle
+          have hnodup' : (((cs ++ [WitnessTree.mk (s, i) []]).map forgetTime).map
+              WitnessTree.labelOf).Nodup := by
+            simpa [forgetTime] using (List.Nodup.append hnodup (List.nodup_singleton i) hdisj)
+          have hproper' :
+              ∀ c' ∈ (cs ++ [WitnessTree.mk (s, i) []]).map forgetTime,
+                WitnessTree.Proper c' := by
+            intro c' hc'
+            rw [List.mem_map] at hc'; rcases hc' with ⟨d, hdmem, rfl⟩
+            rw [List.mem_append] at hdmem; rcases hdmem with hdmem | hdmem
+            · exact hproper d hdmem
+            · rw [List.mem_singleton] at hdmem; subst d; simp [forgetTime]
+          simpa [attachBelow_mk_treeElig vbl a cs, hd, ha, forgetTime] using
+            (WitnessTree.proper_mk a.2
+              ((cs ++ [WitnessTree.mk (s, i) []]).map forgetTime)).mpr ⟨hnodup', hproper'⟩
+        · simpa [attachBelow_mk_treeElig vbl a cs, hd, ha] using hτ
+    | some dd =>
+        rcases proper_mk_forgetTime_split hτ with ⟨hnodup, hproper⟩
+        have hmap : ((WitnessTree.attachInFirst (treeElig vbl) (s, i) dd cs).map forgetTime).map
+            WitnessTree.labelOf = (cs.map forgetTime).map WitnessTree.labelOf :=
+          forgetTime_attachInFirst_map_labelOf vbl cs
+        have hnodup' : (((WitnessTree.attachInFirst (treeElig vbl) (s, i) dd cs).map forgetTime).map
+            WitnessTree.labelOf).Nodup := by simpa [hmap] using hnodup
+        have hproper' :
+            ∀ c' ∈ (WitnessTree.attachInFirst (treeElig vbl) (s, i) dd cs).map forgetTime,
+              WitnessTree.Proper c' := forgetTime_attachInFirst_proper vbl cs ih hproper
+        simpa [attachBelow_mk_treeElig vbl a cs, hd, forgetTime] using
+          (WitnessTree.proper_mk a.2
+            ((WitnessTree.attachInFirst (treeElig vbl) (s, i) dd cs).map forgetTime)).mpr
+            ⟨hnodup', hproper'⟩
+  · intro c hc; cases hc
+  · intro c cs ihc ihcs c' hc'
+    rw [List.mem_cons] at hc'
+    rcases hc' with rfl | hc' <;> [exact ihc; exact ihcs c' hc']
+
+/-- The reverse-scan fold preserves abstract properness (list induction on the fold's
+range list, with the accumulated tree generalized). -/
+private theorem foldr_forgetTime_proper [DecidableEq ι] {Λ : ℕ → Option ι} :
+    ∀ l : List ℕ, ∀ τ : WitnessTree (ℕ × ι), WitnessTree.Proper (forgetTime τ) →
+      WitnessTree.Proper (forgetTime (l.foldr
+        (fun s τ => match Λ s with
+          | none => τ
+          | some i => WitnessTree.attachBelow (treeElig vbl) (s, i) τ) τ)) := by
+  intro l
+  induction l with
+  | nil => intro τ hτ; simpa using hτ
+  | cons s l ih =>
+      intro τ hτ
+      rw [List.foldr_cons]
+      cases h : Λ s with
+      | none => simpa using ih τ hτ
+      | some i => apply forgetTime_attachBelow_proper vbl; exact ih τ hτ
+
+/-- Pair-level mirror of `foldr_forgetTime_proper` for the `treeAt_pair_proper` bonus
+(the `some i` step is 30.2's `attachBelow_proper` with `hii := Or.inl rfl`). -/
+private theorem foldr_pair_proper [DecidableEq ι] {Λ : ℕ → Option ι} :
+    ∀ l : List ℕ, ∀ τ : WitnessTree (ℕ × ι), WitnessTree.Proper τ →
+      WitnessTree.Proper (l.foldr
+        (fun s τ => match Λ s with
+          | none => τ
+          | some i => WitnessTree.attachBelow (treeElig vbl) (s, i) τ) τ) := by
+  intro l
+  induction l with
+  | nil => intro τ hτ; simpa using hτ
+  | cons s l ih =>
+      intro τ hτ
+      rw [List.foldr_cons]
+      cases h : Λ s with
+      | none => simpa using ih τ hτ
+      | some i =>
+          exact WitnessTree.attachBelow_proper (elig := treeElig vbl) (i := (s, i))
+            (hii := Or.inl rfl) (ih τ hτ)
+
+/-- **Prop 10.1** (abstract tree): the witness tree built from the log prefix is
+proper — for genuine `t` (where `Λ t = some _`) this is the occurring tree `T … ω t`,
+the form 30.7/60.1 consume. -/
+theorem treeAt_proper [DecidableEq ι] [Inhabited ι] {Λ : ℕ → Option ι} {t : ℕ} :
+    WitnessTree.Proper (forgetTime (treeAt vbl Λ t)) := by
+  unfold treeAt
+  apply foldr_forgetTime_proper
+  cases h : Λ t <;> simp [forgetTime]
+
+/-- Bonus (not consumed by 30.5/30.6): the time-labeled tree is proper. Trivial at the
+pair level — each reverse-scan step creates at most one vertex with a fresh time, so
+sibling pair-labels never repeat. -/
+theorem treeAt_pair_proper [DecidableEq ι] [Inhabited ι] {Λ : ℕ → Option ι} {t : ℕ} :
+    WitnessTree.Proper (treeAt vbl Λ t) := by
+  unfold treeAt
+  apply foldr_pair_proper
+  cases h : Λ t <;> simp
 
 end TreeAt
 
