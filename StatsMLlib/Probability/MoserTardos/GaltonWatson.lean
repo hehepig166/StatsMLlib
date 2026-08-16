@@ -12,8 +12,9 @@ import StatsMLlib.Probability.MoserTardos.VariableModel
 This file develops the Galton–Watson weight of a witness tree used in the proof of the
 Moser–Tardos resampling bound: the per-label LLL multiplier `x'`, the structural vertex fold
 `x'Prod`, the branching weight `gwWeight` of (17.3), and the telescope identity collapsing it
-to the `x'`-fold (Lemma 17.1). It hosts items 50.1–50.3 (the bounded-tree finiteness
-`𝒯_i(N)` of 50.2 and the sum bound `gwWeight_sum_le_one` of 50.3 follow in later items).
+to the `x'`-fold (Lemma 17.1), and the finite set `treesFinset i N` of bounded proper
+witness trees. It hosts items 50.1–50.3 (the sum bound `gwWeight_sum_le_one` of 50.3
+follows in a later item).
 
 ## Main definitions
 
@@ -28,6 +29,13 @@ to the `x'`-fold (Lemma 17.1). It hosts items 50.1–50.3 (the bounded-tree fini
 * `IsWitnessTree vbl`: every child label lies in `Γ⁺(parent)` (inclusive — the same-label
   `treeElig` disjunct lands in the `i ∈ insert i …` piece and is harmless for the
   telescope).
+* `fintypeProperSizeLE N`: a `Fintype` for the proper witness trees with at most `N`
+  vertices — the survey A §3.2 encoding, by induction on `N` (`Fintype.ofInjective`
+  into `ι × (Fin n → Option T)`, children padded with `none`).
+* `treesFintype i N`: a `Fintype` for `𝒯_i(N)`, the root-label restriction of
+  `fintypeProperSizeLE`.
+* `treesFinset i N`: the finite set `𝒯_i(N) := {τ // Proper τ ∧ size τ ≤ N ∧
+  labelOf τ = i}`.
 
 ## Main results
 
@@ -98,6 +106,25 @@ lemma hx0_transfer {x : ι → ℝ} {i : ι} (hxi : x i ≠ 0) {τ : WitnessTree
   · subst j
     exact hxi
   · exact hx0 (labels_subset_of_mem_childrenOf hc hj) hji
+
+/-- A child has size at most the size-sum of the children list. -/
+lemma size_le_sum_of_mem {cs : List (WitnessTree ι)} {c : WitnessTree ι}
+    (hc : c ∈ cs) : size c ≤ (cs.map size).sum := by
+  induction cs generalizing c with
+  | nil => cases hc
+  | cons d ds ih =>
+    simp only [List.map_cons, List.sum_cons, List.mem_cons] at hc ⊢
+    rcases hc with rfl | hc
+    · exact Nat.le_add_right _ _
+    · exact le_trans (ih hc) (Nat.le_add_left _ _)
+
+/-- Length of a children list is bounded by the size-sum (every size is positive). -/
+lemma length_le_sizeSum {cs : List (WitnessTree ι)} :
+    cs.length ≤ (cs.map size).sum := by
+  simpa [List.length_map] using List.length_le_sum_of_one_le (cs.map size) (by
+    intro i hi
+    rcases List.mem_map.mp hi with ⟨c, hc, rfl⟩
+    exact size_pos c)
 
 variable [DecidableEq ι] [DecidableEq κ] [Fintype ι]
 
@@ -244,6 +271,92 @@ theorem gwWeight_telescope {vbl : ι → Finset κ} {x : ι → ℝ} {i : ι} (h
     rcases List.mem_cons.mp hc' with rfl | hc'
     · exact ihc
     · exact ihcs c' hc'
+
+/-! ## Fintype of bounded proper trees -/
+
+/-- Proper witness trees with at most `N` vertices form a finite type. The proof is the
+survey A §3.2 encoding, by induction on `N`: a tree of size ≤ n + 1 is its root label plus
+at most `n` children (each of size ≤ n), encoded into `ι × (Fin n → Option T)` by padding
+the children with `none`; injectivity via `List.ext_getElem?'` + `Option.some.inj`. -/
+@[implicit_reducible]
+def fintypeProperSizeLE (N : ℕ) :
+    Fintype {τ : WitnessTree ι // Proper τ ∧ size τ ≤ N} := by
+  induction N with
+  | zero =>
+    exact ⟨∅, by
+      rintro ⟨τ, _hτp, hτs⟩
+      rcases τ with ⟨_, cs⟩
+      simp [size_mk] at hτs⟩
+  | succ n ih =>
+    classical
+    let T := {t : WitnessTree ι // Proper t ∧ t.size ≤ n}
+    letI := ih
+    let f : {t : WitnessTree ι // Proper t ∧ t.size ≤ n + 1} → ι × (Fin n → Option T) :=
+      fun t => by
+        rcases t with ⟨τ, ht⟩
+        rcases τ with ⟨l, cs⟩
+        let childrenT : List T := cs.attach.map (fun c => (⟨c.1, by
+          have hle : size (mk l cs) ≤ n + 1 := ht.2
+          simp [size_mk] at hle
+          exact ⟨((proper_mk l cs).mp ht.1).2 c.1 c.2,
+            Nat.le_trans (size_le_sum_of_mem c.2) (by omega)⟩⟩ : T))
+        exact (l, fun k =>
+          if hk : k.1 < childrenT.length then some (childrenT.get ⟨k.1, hk⟩) else none)
+    have hf_injective : Function.Injective f := by
+      rintro ⟨t₁, ht₁⟩ ⟨t₂, ht₂⟩ h
+      rcases t₁ with ⟨l₁, cs₁⟩
+      rcases t₂ with ⟨l₂, cs₂⟩
+      simp [f] at h
+      rcases h with ⟨rfl, hpad⟩
+      have hlen₁ : cs₁.length ≤ n := by
+        have hle : size (mk l₁ cs₁) ≤ n + 1 := ht₁.2
+        simp [size_mk] at hle
+        exact le_trans length_le_sizeSum (by omega)
+      have hlen₂ : cs₂.length ≤ n := by
+        have hle : size (mk l₁ cs₂) ≤ n + 1 := ht₂.2
+        simp [size_mk] at hle
+        exact le_trans length_le_sizeSum (by omega)
+      have hcs : cs₁ = cs₂ := by
+        apply List.ext_getElem?'
+        intro i hi
+        have hi' : i < n := lt_of_lt_of_le hi (max_le hlen₁ hlen₂)
+        have e := congrFun hpad ⟨i, hi'⟩
+        by_cases hi₁ : i < cs₁.length
+        · have hi₂ : i < cs₂.length := by
+            by_contra hni
+            have : ¬ i < cs₂.length := hni
+            simp [hi₁, this] at e
+          rw [List.getElem?_eq_getElem hi₁, List.getElem?_eq_getElem hi₂]
+          exact congrArg Option.some (congrArg (fun t : T => t.1) (Option.some.inj (by
+            simpa [hi₁, hi₂] using e)))
+        · have hi₂ : ¬ i < cs₂.length := by
+            by_contra hi₂'
+            simp [hi₁, hi₂'] at e
+          simp [hi₁, hi₂]
+      apply Subtype.ext
+      exact congrArg (mk l₁) hcs
+    exact Fintype.ofInjective f hf_injective
+
+/-- Fintype of `𝒯_i(N)`: proper witness trees rooted at `i` with at most `N` vertices —
+the root-label restriction of `fintypeProperSizeLE` (one `Fintype.ofInjective` step). -/
+@[implicit_reducible]
+def treesFintype (i : ι) (N : ℕ) :
+    Fintype {τ : WitnessTree ι // Proper τ ∧ size τ ≤ N ∧ labelOf τ = i} := by
+  classical
+  letI : Fintype {τ : WitnessTree ι // Proper τ ∧ size τ ≤ N} := fintypeProperSizeLE N
+  let f : {τ : WitnessTree ι // Proper τ ∧ size τ ≤ N ∧ labelOf τ = i} →
+      {τ : WitnessTree ι // Proper τ ∧ size τ ≤ N} :=
+    fun τ => ⟨τ.1, ⟨τ.2.1, τ.2.2.1⟩⟩
+  have hf : Function.Injective f := by
+    intro a b h
+    apply Subtype.ext
+    simpa using congrArg Subtype.val h
+  exact Fintype.ofInjective f hf
+
+/-- The finite set `𝒯_i(N)` of proper witness trees rooted at `i` with at most `N`
+vertices. -/
+def treesFinset (i : ι) (N : ℕ) : Finset (WitnessTree ι) :=
+  (treesFintype i N).elems.map ⟨Subtype.val, Subtype.val_injective⟩
 
 end MoserTardos
 
