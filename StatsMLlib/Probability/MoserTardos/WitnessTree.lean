@@ -25,6 +25,12 @@ written `DecidableEq` instance.
 * `IsGood`: `Proper` plus pairwise-disjoint variable sets for vertices at the same depth.
 * `instDecidableEq`: decidable equality by mutual structural recursion
   (`eqDecTree`/`eqDecList`), computable and usable by `decide`.
+* `deepestEligible`/`attachBelow`/`attachInFirst`: the reverse-scan insertion core
+  (30.2) — the deepest eligible depth, and the attachment of a new leaf below a
+  deepest eligible vertex (mutually recursive).
+* `labels`: the labels of all vertices, in preorder.
+* `validPath_append`: appends a child index to a valid path (data-valued, like
+  `ValidPath` itself).
 
 ## Main results
 
@@ -34,6 +40,15 @@ written `DecidableEq` instance.
 * `labelOf_mk`/`childrenOf_mk`/`size_mk`: `simp` unfoldings of the structural API.
 * `size_pos`: every tree has at least one vertex.
 * `proper_mk`: the `simp` unfolding of `Proper` at the root.
+* The attach spec family (the single invariant 30.4–30.6 consume):
+  `deepestEligible_eq_none`/`deepestEligible_eq_some` (S1: the maximum eligible
+  depth), `attachBelow_eq_self_of_deepestEligible_none` (S2a: no eligible vertex,
+  tree unchanged), `attachBelow_spec`/`attachBelow_newVertex` (S2b: the new leaf
+  `mk i []` is a child of a depth-`d` eligible vertex, at depth `d + 1` with label
+  `i`), `labelAt_attachBelow` (old paths stay valid with unchanged labels),
+  `size_attachBelow`/`labels_attachBelow` (the attachment is a single new leaf),
+  `attachBelow_proper` (properness preserved).
+* `treeAt_validPath_append`: the subtree at an appended path is the appended child.
 
 ## References
 
@@ -202,6 +217,861 @@ inductive in v4.32.0, and the nested recursor `WitnessTree.rec` is not codegen-s
 Mutual structural recursion with the list step, so it computes (usable by `decide`). -/
 instance instDecidableEq [DecidableEq ι] : DecidableEq (WitnessTree ι) :=
   eqDecTree
+
+
+/-! ## Reverse-scan insertion (30.2): deepestEligible / attachBelow / attachInFirst -/
+
+/-- Combine two optional depths, taking the maximum. -/
+private def maxOption (m o : Option ℕ) : Option ℕ :=
+  match m, o with
+  | none, o => o
+  | m, none => m
+  | some a, some b => some (max a b)
+
+mutual
+  /-- The maximum depth of a vertex of the tree whose label is eligible for `i`;
+  `none` if no vertex is eligible. -/
+  def deepestEligible (elig : ι → ι → Prop) [∀ a b, Decidable (elig a b)] (i : ι) :
+      WitnessTree ι → Option ℕ
+    | mk a cs =>
+      let d := cs.foldl (fun m c => maxOption m ((deepestEligible elig i c).map (· + 1))) none
+      if elig i a then some (d.getD 0) else d
+
+  /-- Attach a new leaf labeled `i` below a deepest vertex whose label is eligible for `i`;
+  if no vertex is eligible, the tree is unchanged. Children are appended (never prepended)
+  so that existing paths remain valid (the notes allow any tie-break, notes §9 step 5). -/
+  def attachBelow (elig : ι → ι → Prop) [∀ a b, Decidable (elig a b)] (i : ι) :
+      WitnessTree ι → WitnessTree ι
+    | mk a cs =>
+      let d := cs.foldl (fun m c => maxOption m ((deepestEligible elig i c).map (· + 1))) none
+      match d with
+      | none => if elig i a then mk a (cs ++ [mk i []]) else mk a cs
+      | some dd => mk a (attachInFirst elig i dd cs)
+
+  /-- Replace the leftmost child whose subtree contains an eligible vertex at depth `dd - 1`
+  by its `attachBelow`-image. -/
+  def attachInFirst (elig : ι → ι → Prop) [∀ a b, Decidable (elig a b)] (i : ι)
+      (dd : ℕ) :
+      List (WitnessTree ι) → List (WitnessTree ι)
+    | [] => []
+    | c :: cs =>
+      if deepestEligible elig i c = some (dd - 1) then
+        attachBelow elig i c :: cs
+      else c :: attachInFirst elig i dd cs
+end
+
+/-- The labels of all vertices, in preorder. -/
+def labels : WitnessTree ι → List ι
+  | mk a cs => a :: cs.flatMap labels
+
+/-! ## Path extension (needed to name the newly attached vertex) -/
+
+/-- Append a child index to a valid path. (Type-valued, like `ValidPath` itself:
+the extension is a data certificate, not a proposition. Match on the path first —
+recursing on `ValidPath` directly would use the codegen-unsupported indexed recursor,
+cf. `treeAt` in 30.1.) -/
+def validPath_append {τ : WitnessTree ι} {p : List ℕ} (hp : ValidPath τ p) {k : ℕ}
+    {c : WitnessTree ι} (hk : (treeAt hp).childrenOf[k]? = some c) :
+    ValidPath τ (p ++ [k]) :=
+  match p with
+  | [] => .cons k c hk .root
+  | i :: p' => by
+      match hp with
+      | .cons j cj hcj hvp =>
+          exact .cons j cj hcj (validPath_append hvp (by simpa [treeAt_cons] using hk))
+
+/-- The subtree at an appended path is the appended child. -/
+theorem treeAt_validPath_append {τ : WitnessTree ι} {p : List ℕ} (hp : ValidPath τ p) {k : ℕ}
+    {c : WitnessTree ι} (hk : (treeAt hp).childrenOf[k]? = some c) :
+    treeAt (validPath_append hp hk) = c :=
+  match p with
+  | [] => by
+      simp [validPath_append, treeAt]
+  | i :: p' => by
+      cases hp with
+      | cons j cj hcj hvp =>
+          simp [validPath_append]
+          exact treeAt_validPath_append hvp (by simpa [treeAt_cons] using hk)
+
+/-! ## The attach spec (the single invariant consumed by 30.4–30.6) -/
+
+section AttachSpec
+
+variable {elig : ι → ι → Prop} [∀ a b, Decidable (elig a b)]
+variable {i : ι}
+variable {α : Type u}
+
+/-! ## Private helpers for the spec proofs (S1, S2a, S2b) -/
+
+private theorem maxOption_eq_none {m o : Option ℕ} :
+    maxOption m o = none ↔ m = none ∧ o = none := by
+  cases m <;> cases o <;> simp [maxOption]
+
+private theorem maxOption_eq_some {m o : Option ℕ} {d : ℕ} :
+    maxOption m o = some d ↔
+      (m = some d ∨ o = some d) ∧ (∀ k, m = some k → k ≤ d) ∧
+        (∀ k, o = some k → k ≤ d) := by
+  cases m <;> cases o <;> simp [maxOption] <;> omega
+
+private theorem maxOption_bound {m o : Option ℕ} {d : ℕ} :
+    (∀ k, maxOption m o = some k → k ≤ d) ↔
+      (∀ k, m = some k → k ≤ d) ∧ (∀ k, o = some k → k ≤ d) := by
+  cases m <;> cases o <;> simp [maxOption]
+
+private theorem exists_eq_or_imp_swap {p q : α → Prop} {a : α} :
+    (∃ x, (x = a ∨ p x) ∧ q x) ↔ q a ∨ ∃ x, p x ∧ q x := by
+  constructor
+  · rintro ⟨x, hx | hx, hq⟩
+    · exact Or.inl (hx ▸ hq)
+    · exact Or.inr ⟨x, hx, hq⟩
+  · rintro (ha | ⟨x, hp, hq⟩)
+    · exact ⟨a, Or.inl rfl, ha⟩
+    · exact ⟨x, Or.inr hp, hq⟩
+
+private theorem forall_eq_or_imp_swap {p q : α → Prop} {a : α} :
+    (∀ x, (x = a ∨ p x) → q x) ↔ q a ∧ ∀ x, p x → q x := by
+  constructor
+  · intro h
+    exact ⟨h a (Or.inl rfl), by intro x hp; exact h x (Or.inr hp)⟩
+  · rintro ⟨ha, hp⟩ x (hx | hx)
+    · simpa [hx] using ha
+    · exact hp x hx
+
+/-- The fold computes the maximum option: `none` iff all values are `none`. -/
+private theorem foldl_maxOption_eq_none (g : α → Option ℕ) (cs : List α) :
+    cs.foldl (fun m c => maxOption m (g c)) none = none ↔ ∀ c ∈ cs, g c = none := by
+  have hgen : ∀ m : Option ℕ, cs.foldl (fun m c => maxOption m (g c)) m = none ↔
+      m = none ∧ ∀ c ∈ cs, g c = none := by
+    intro m
+    induction cs generalizing m with
+    | nil => simp
+    | cons c cs ih =>
+        simp only [List.foldl_cons, List.mem_cons]
+        rw [ih (maxOption m (g c))]
+        rw [maxOption_eq_none, forall_eq_or_imp_swap]
+        tauto
+  simpa using hgen none
+
+/-- The fold computes the maximum option: `some d` iff `d` is attained and bounds all. -/
+private theorem foldl_maxOption_eq_some (g : α → Option ℕ) (cs : List α) (d : ℕ) :
+    cs.foldl (fun m c => maxOption m (g c)) none = some d ↔
+      (∃ c ∈ cs, g c = some d) ∧ ∀ c ∈ cs, ∀ k, g c = some k → k ≤ d := by
+  have hgen : ∀ m : Option ℕ, cs.foldl (fun m c => maxOption m (g c)) m = some d ↔
+      (m = some d ∨ ∃ c ∈ cs, g c = some d) ∧
+      (∀ k, m = some k → k ≤ d) ∧
+      (∀ c ∈ cs, ∀ k, g c = some k → k ≤ d) := by
+    intro m
+    induction cs generalizing m with
+    | nil =>
+        simp
+        intro h k hk
+        have hd : d = k := by simpa [h] using hk
+        omega
+    | cons c cs ih =>
+        simp only [List.foldl_cons, List.mem_cons]
+        rw [ih (maxOption m (g c))]
+        rw [maxOption_eq_some, maxOption_bound, exists_eq_or_imp_swap, forall_eq_or_imp_swap]
+        tauto
+  constructor
+  · intro h
+    rcases (hgen none).mp h with ⟨hmd, _, hcs⟩
+    rcases hmd with h₁ | h₂
+    · cases h₁
+    · exact ⟨h₂, hcs⟩
+  · intro h
+    refine (hgen none).mpr ⟨Or.inr h.1, ?_, h.2⟩
+    intro k hk
+    cases hk
+
+/-- The `+1` shift between a subtree's deepest eligible depth and its parent's. -/
+private theorem Option_map_succ_eq_some {o : Option ℕ} {d : ℕ} :
+    o.map (· + 1) = some d ↔ o = some (d - 1) ∧ 1 ≤ d := by
+  cases o with
+  | none =>
+      constructor
+      · intro h; cases h
+      · intro h; cases h.1
+  | some n =>
+      simp
+      omega
+
+/-- S1 for the children's fold: the fold is `none` iff no child has an eligible vertex. -/
+private theorem deepestEligible_children_eq_none {cs : List (WitnessTree ι)}
+    (hP : ∀ c ∈ cs, deepestEligible elig i c = none ↔
+        ∀ p, ∀ hp : ValidPath c p, ¬ elig i (labelAt hp)) :
+    cs.foldl (fun m c => maxOption m ((deepestEligible elig i c).map (· + 1))) none = none ↔
+      ∀ c ∈ cs, ∀ p, ∀ hp : ValidPath c p, ¬ elig i (labelAt hp) := by
+  rw [foldl_maxOption_eq_none]
+  constructor
+  · intro h c hc p hp
+    have hc' := h c hc
+    rw [Option.map_eq_none_iff] at hc'
+    exact (hP c hc).mp hc' p hp
+  · intro h c hc
+    rw [Option.map_eq_none_iff]
+    exact (hP c hc).mpr (h c hc)
+
+/-- S1 for the children's fold: `some d` iff some child has an eligible vertex at depth
+`d - 1` and no child has one deeper. -/
+private theorem deepestEligible_children_eq_some {cs : List (WitnessTree ι)} (d : ℕ)
+    (hP : ∀ c ∈ cs, (deepestEligible elig i c = none ↔
+        ∀ p, ∀ hp : ValidPath c p, ¬ elig i (labelAt hp)) ∧
+      ∀ m, (deepestEligible elig i c = some m ↔
+        (∃ p, ∃ hp : ValidPath c p, depth c p = m ∧ elig i (labelAt hp)) ∧
+        ∀ p, ∀ hp : ValidPath c p, elig i (labelAt hp) → depth c p ≤ m)) :
+    cs.foldl (fun m c => maxOption m ((deepestEligible elig i c).map (· + 1))) none = some d ↔
+      (∃ c ∈ cs, ∃ p, ∃ hp : ValidPath c p, depth c p + 1 = d ∧ elig i (labelAt hp)) ∧
+      ∀ c ∈ cs, ∀ p, ∀ hp : ValidPath c p, elig i (labelAt hp) → depth c p + 1 ≤ d := by
+  rw [foldl_maxOption_eq_some]
+  constructor
+  · rintro ⟨hatt, hbd⟩
+    constructor
+    · rcases hatt with ⟨c, hc, hc'⟩
+      rw [Option_map_succ_eq_some] at hc'
+      rcases hc' with ⟨hde, hpos⟩
+      rcases ((hP c hc).2 (d - 1)).mp hde with ⟨hatt', _⟩
+      rcases hatt' with ⟨p, hp, hdp, helig⟩
+      refine ⟨c, hc, p, hp, ?_, helig⟩
+      omega
+    · intro c hc p hp helig
+      have hne : deepestEligible elig i c ≠ none := by
+        intro hc'
+        exact (hP c hc).1.mp hc' p hp helig
+      have hm : ∃ m, deepestEligible elig i c = some m := by
+        cases hf : deepestEligible elig i c with
+        | none => exact (hne hf).elim
+        | some m => exact ⟨m, rfl⟩
+      rcases hm with ⟨m, hm⟩
+      have hbdm : m + 1 ≤ d := by
+        have : (deepestEligible elig i c).map (· + 1) = some (m + 1) := by simp [hm]
+        exact hbd c hc (m + 1) this
+      have hdp_le : depth c p ≤ m := (((hP c hc).2 m).mp hm).2 p hp helig
+      omega
+  · rintro ⟨hatt, hbd⟩
+    constructor
+    · rcases hatt with ⟨c, hc, p, hp, hdp, helig⟩
+      have hde : deepestEligible elig i c = some (depth c p) := by
+        refine ((hP c hc).2 (depth c p)).mpr ⟨⟨p, hp, rfl, helig⟩, ?_⟩
+        intro p' hp' helig'
+        have hle : depth c p' + 1 ≤ d := hbd c hc p' hp' helig'
+        omega
+      refine ⟨c, hc, ?_⟩
+      simp [hde, hdp]
+    · intro c hc k hk
+      rw [Option_map_succ_eq_some] at hk
+      rcases hk with ⟨hke, _⟩
+      rcases ((hP c hc).2 (k - 1)).mp hke with ⟨hatt', _⟩
+      rcases hatt' with ⟨p, hp, hdp, helig⟩
+      have hle : depth c p + 1 ≤ d := hbd c hc p hp helig
+      omega
+
+/-- S1 for `mk a cs` from the children's spec. -/
+private theorem deepestEligible_spec_mk {a : ι} {cs : List (WitnessTree ι)}
+    (hP : ∀ c ∈ cs, (deepestEligible elig i c = none ↔
+        ∀ p, ∀ hp : ValidPath c p, ¬ elig i (labelAt hp)) ∧
+      ∀ d, (deepestEligible elig i c = some d ↔
+        (∃ p, ∃ hp : ValidPath c p, depth c p = d ∧ elig i (labelAt hp)) ∧
+        ∀ p, ∀ hp : ValidPath c p, elig i (labelAt hp) → depth c p ≤ d)) :
+    (deepestEligible elig i (mk a cs) = none ↔
+      ∀ p, ∀ hp : ValidPath (mk a cs) p, ¬ elig i (labelAt hp)) ∧
+    ∀ d, deepestEligible elig i (mk a cs) = some d ↔
+      (∃ p, ∃ hp : ValidPath (mk a cs) p, depth (mk a cs) p = d ∧ elig i (labelAt hp)) ∧
+      ∀ p, ∀ hp : ValidPath (mk a cs) p, elig i (labelAt hp) → depth (mk a cs) p ≤ d := by
+  have hch_none := deepestEligible_children_eq_none (cs := cs) (fun c hc => (hP c hc).1)
+  have hch_some := deepestEligible_children_eq_some (cs := cs) (hP := hP)
+  constructor
+  · by_cases ha : elig i a <;> simp only [deepestEligible, ha, if_true, if_false]
+    · constructor
+      · intro h
+        cases h
+      · intro h
+        exact (h [] .root ha).elim
+    · rw [hch_none]
+      constructor
+      · intro h p hp
+        cases p with
+        | nil =>
+            cases hp
+            exact ha
+        | cons j p' =>
+            cases hp with
+            | cons j' c hc hvp =>
+                have hc' : c ∈ cs := List.mem_of_getElem? (by simpa using hc)
+                have h' : ¬ elig i (labelAt hvp) := h c hc' p' hvp
+                simpa [labelAt_cons] using h'
+      · intro h c hc p hp
+        rcases (List.mem_iff_getElem?).mp hc with ⟨j, hj⟩
+        have h' : ¬ elig i (labelAt (.cons j c (by simpa using hj) hp :
+          ValidPath (mk a cs) (j :: p))) :=
+          h (j :: p) (.cons j c (by simpa using hj) hp)
+        simpa [labelAt_cons] using h'
+  · intro d
+    by_cases ha : elig i a <;> simp only [deepestEligible, ha, if_true, if_false]
+    · by_cases hfold :
+        cs.foldl (fun m c => maxOption m ((deepestEligible elig i c).map (· + 1))) none = none
+      · simp only [hfold, Option.getD, Option.some.injEq]
+        constructor
+        · intro hd
+          subst d
+          constructor
+          · refine ⟨[], .root, ?_, ?_⟩
+            · rfl
+            · exact ha
+          · intro p hp helig
+            cases p with
+            | nil =>
+                cases hp
+                simp
+            | cons j p' =>
+                cases hp with
+                | cons j' c hc hvp =>
+                    exfalso
+                    have hc' : c ∈ cs := List.mem_of_getElem? (by simpa using hc)
+                    exact hch_none.mp hfold c hc' p' hvp helig
+        · intro hRHS
+          rcases hRHS.1 with ⟨p, hp, hdp, helig⟩
+          cases p with
+          | nil =>
+              cases hp
+              simp [depth] at hdp
+              exact hdp
+          | cons j p' =>
+              cases hp with
+              | cons j' c hc hvp =>
+                  exfalso
+                  have hc' : c ∈ cs := List.mem_of_getElem? (by simpa using hc)
+                  exact hch_none.mp hfold c hc' p' hvp helig
+      · have hm : ∃ m, cs.foldl (fun m c =>
+          maxOption m ((deepestEligible elig i c).map (· + 1))) none = some m := by
+          cases hf : cs.foldl (fun m c =>
+              maxOption m ((deepestEligible elig i c).map (· + 1))) none with
+          | none => exact (hfold hf).elim
+          | some m => exact ⟨m, rfl⟩
+        rcases hm with ⟨m, hfold⟩
+        simp only [hfold, Option.getD, Option.some.injEq]
+        constructor
+        · intro hmd
+          subst d
+          constructor
+          · rcases (hch_some m).mp hfold with ⟨hattM, hbdM⟩
+            rcases hattM with ⟨c, hc, p, hp, hdp, helig⟩
+            rcases (List.mem_iff_getElem?).mp hc with ⟨j, hj⟩
+            refine ⟨j :: p, .cons j c (by simpa using hj) hp, ?_, ?_⟩
+            · simpa [depth] using hdp
+            · simpa [labelAt_cons] using helig
+          · intro p hp helig
+            cases p with
+            | nil =>
+                cases hp
+                simp
+            | cons j p' =>
+                cases hp with
+                | cons j' c hc hvp =>
+                    have hc' : c ∈ cs := List.mem_of_getElem? (by simpa using hc)
+                    have hle : depth c p' + 1 ≤ m := ((hch_some m).mp hfold).2 c hc' p' hvp helig
+                    simpa [depth] using hle
+        · intro hRHS
+          rcases (hch_some m).mp hfold with ⟨hattM, hbdM⟩
+          rcases hattM with ⟨cM, hcM, pM, hpM, hdpM, heligM⟩
+          rcases (List.mem_iff_getElem?).mp hcM with ⟨jM, hjM⟩
+          rcases hRHS.1 with ⟨p, hp, hdp, helig⟩
+          have hmle : m ≤ d := by
+            have hle := hRHS.2 (jM :: pM) (.cons jM cM (by simpa using hjM) hpM)
+              (by simpa [labelAt_cons] using heligM)
+            simpa [depth, ← hdpM] using hle
+          cases p with
+          | nil =>
+              cases hp
+              simp [depth] at hdp
+              omega
+          | cons j p' =>
+              cases hp with
+              | cons j' c hc hvp =>
+                  have hc' : c ∈ cs := List.mem_of_getElem? (by simpa using hc)
+                  have hle : d ≤ m := by
+                    have hle' := hbdM c hc' p' hvp helig
+                    simpa [depth, ← hdp] using hle'
+                  omega
+    · rw [hch_some d]
+      constructor
+      · rintro ⟨hatt, hbd⟩
+        constructor
+        · rcases hatt with ⟨c, hc, p, hp, hdp, helig⟩
+          rcases (List.mem_iff_getElem?).mp hc with ⟨j, hj⟩
+          refine ⟨j :: p, .cons j c (by simpa using hj) hp, ?_, ?_⟩
+          · simpa [depth] using hdp
+          · simpa [labelAt_cons] using helig
+        · intro p hp helig
+          cases p with
+          | nil =>
+              cases hp
+              exact (ha helig).elim
+          | cons j p' =>
+              cases hp with
+              | cons j' c hc hvp =>
+                  have hc' : c ∈ cs := List.mem_of_getElem? (by simpa using hc)
+                  have hle : depth c p' + 1 ≤ d := hbd c hc' p' hvp helig
+                  simpa [depth] using hle
+      · intro hRHS
+        constructor
+        · rcases hRHS.1 with ⟨p, hp, hdp, helig⟩
+          cases p with
+          | nil =>
+              cases hp
+              exact (ha helig).elim
+          | cons j p' =>
+              cases hp with
+              | cons j' c hc hvp =>
+                  have hc' : c ∈ cs := List.mem_of_getElem? (by simpa using hc)
+                  refine ⟨c, hc', p', hvp, ?_, helig⟩
+                  simpa [depth] using hdp
+        · intro c hc p hp helig
+          rcases (List.mem_iff_getElem?).mp hc with ⟨j, hj⟩
+          have hle : depth (mk a cs) (j :: p) ≤ d :=
+            hRHS.2 (j :: p) (.cons j c (by simpa using hj) hp) (by simpa [labelAt_cons] using helig)
+          simpa [depth] using hle
+
+/-- S1: `deepestEligible` computes the maximum eligible depth. -/
+private theorem deepestEligible_spec (τ : WitnessTree ι) :
+    (deepestEligible elig i τ = none ↔
+      ∀ p, ∀ hp : ValidPath τ p, ¬ elig i (labelAt hp)) ∧
+    ∀ d, deepestEligible elig i τ = some d ↔
+      (∃ p, ∃ hp : ValidPath τ p, depth τ p = d ∧ elig i (labelAt hp)) ∧
+      ∀ p, ∀ hp : ValidPath τ p, elig i (labelAt hp) → depth τ p ≤ d := by
+  refine WitnessTree.rec
+      (motive_1 := fun τ => (deepestEligible elig i τ = none ↔
+        ∀ p, ∀ hp : ValidPath τ p, ¬ elig i (labelAt hp)) ∧
+      ∀ d, deepestEligible elig i τ = some d ↔
+        (∃ p, ∃ hp : ValidPath τ p, depth τ p = d ∧ elig i (labelAt hp)) ∧
+        ∀ p, ∀ hp : ValidPath τ p, elig i (labelAt hp) → depth τ p ≤ d)
+      (motive_2 := fun cs => ∀ c ∈ cs, (deepestEligible elig i c = none ↔
+        ∀ p, ∀ hp : ValidPath c p, ¬ elig i (labelAt hp)) ∧
+      ∀ d, deepestEligible elig i c = some d ↔
+        (∃ p, ∃ hp : ValidPath c p, depth c p = d ∧ elig i (labelAt hp)) ∧
+        ∀ p, ∀ hp : ValidPath c p, elig i (labelAt hp) → depth c p ≤ d) ?_ ?_ ?_ τ
+  · intro a cs ih
+    exact deepestEligible_spec_mk (a := a) (cs := cs) ih
+  · intro c hc
+    simp at hc
+  · intro c cs ihc ihcs c' hc'
+    rw [List.mem_cons] at hc'
+    rcases hc' with rfl | hc'
+    · exact ihc
+    · exact ihcs c' hc'
+
+/-- `attachInFirst` replaces the leftmost matching child (in place) or is the identity. -/
+private theorem attachInFirst_spec (dd : ℕ) (cs : List (WitnessTree ι)) :
+    (∃ cs₁ c cs₂, cs = cs₁ ++ c :: cs₂ ∧
+        attachInFirst elig i dd cs = cs₁ ++ attachBelow elig i c :: cs₂ ∧
+        deepestEligible elig i c = some (dd - 1) ∧
+        ∀ c' ∈ cs₁, deepestEligible elig i c' ≠ some (dd - 1)) ∨
+    (attachInFirst elig i dd cs = cs ∧
+        ∀ c' ∈ cs, deepestEligible elig i c' ≠ some (dd - 1)) := by
+  induction cs with
+  | nil => right; simp [attachInFirst]
+  | cons c cs ih =>
+      by_cases hc : deepestEligible elig i c = some (dd - 1)
+      · left
+        refine ⟨[], c, cs, rfl, ?_, hc, ?_⟩
+        · simp [attachInFirst, hc]
+        · intro c' hc'
+          simp at hc'
+      · rcases ih with ⟨cs₁, c₂, cs₂, hcs, haif, hd, hne⟩ | ⟨haif, hne⟩
+        · left
+          refine ⟨c :: cs₁, c₂, cs₂, ?_, ?_, hd, ?_⟩
+          · simp [hcs]
+          · simp [attachInFirst, hc, haif]
+          · intro c' hc'
+            rw [List.mem_cons] at hc'
+            rcases hc' with rfl | hc'
+            · exact hc
+            · exact hne c' hc'
+        · right
+          constructor
+          · simp [attachInFirst, hc, haif]
+          · intro c' hc'
+            rw [List.mem_cons] at hc'
+            rcases hc' with rfl | hc'
+            · exact hc
+            · exact hne c' hc'
+
+/-- The root label is preserved. -/
+private theorem labelOf_attachBelow (τ : WitnessTree ι) :
+    labelOf (attachBelow elig i τ) = labelOf τ := by
+  cases τ with
+  | mk a cs =>
+      simp [attachBelow]
+      split
+      · split <;> simp
+      · simp
+
+/-- Position preservation: the `k`-th child is kept or replaced by its `attachBelow`-image. -/
+private theorem attachInFirst_childrenOf_eq {dd : ℕ} {cs : List (WitnessTree ι)} {k : ℕ}
+    {c : WitnessTree ι} (h : cs[k]? = some c) :
+    (attachInFirst elig i dd cs)[k]? = some c ∨
+      (attachInFirst elig i dd cs)[k]? = some (attachBelow elig i c) := by
+  induction cs generalizing k with
+  | nil => simp at h
+  | cons c' cs ih =>
+      cases k with
+      | zero =>
+          have h' : c' = c := by simpa using h
+          subst c
+          by_cases hd : deepestEligible elig i c' = some (dd - 1)
+          · right
+            simp [attachInFirst, hd]
+          · left
+            simp [attachInFirst, hd]
+      | succ k =>
+          have hk : cs[k]? = some c := by simpa using h
+          by_cases hd : deepestEligible elig i c' = some (dd - 1)
+          · left
+            simp [attachInFirst, hd, hk]
+          · rcases ih hk with hk' | hk'
+            · left
+              simp [attachInFirst, hd, hk']
+            · right
+              simp [attachInFirst, hd, hk']
+
+/-- The children's root labels are preserved. -/
+private theorem attachInFirst_map_labelOf {dd : ℕ} (cs : List (WitnessTree ι)) :
+    (attachInFirst elig i dd cs).map labelOf = cs.map labelOf := by
+  induction cs with
+  | nil => simp [attachInFirst]
+  | cons c cs ih =>
+      by_cases hd : deepestEligible elig i c = some (dd - 1)
+      · simp [attachInFirst, hd, labelOf_attachBelow]
+      · simp [attachInFirst, hd, ih]
+
+/-- The `attachInFirst` branch of S2b: the new leaf sits below a depth-`d` eligible vertex. -/
+private theorem attachBelow_spec_attachInFirst {a : ι} {cs : List (WitnessTree ι)} {dd d : ℕ}
+    (hfold : cs.foldl (fun m c =>
+        maxOption m ((deepestEligible elig i c).map (· + 1))) none = some dd)
+    (hdd : dd = d)
+    (hih : ∀ c ∈ cs, ∀ d', deepestEligible elig i c = some d' →
+      ∃ p, ∃ hp : ValidPath (attachBelow elig i c) p, ∃ k : ℕ,
+        ∃ _ : (treeAt hp).childrenOf[k]? = some (mk i []),
+          depth (attachBelow elig i c) p = d' ∧ elig i (labelAt hp)) :
+    ∃ p, ∃ hp : ValidPath (mk a (attachInFirst elig i dd cs)) p, ∃ k : ℕ,
+      ∃ _ : (treeAt hp).childrenOf[k]? = some (mk i []),
+        depth (mk a (attachInFirst elig i dd cs)) p = d ∧ elig i (labelAt hp) := by
+  have hatt := ((foldl_maxOption_eq_some
+    (fun c => (deepestEligible elig i c).map (· + 1)) cs dd).mp hfold).1
+  rcases hatt with ⟨c, hc, hc'⟩
+  rw [Option_map_succ_eq_some] at hc'
+  rcases hc' with ⟨hdc, hposdd⟩
+  rcases attachInFirst_spec (elig := elig) (i := i) dd cs with
+    ⟨cs₁, c', cs₂, hcs, haif, hd', hne⟩ | ⟨haif, hne⟩
+  · have hc'm : c' ∈ cs := by simp [hcs, List.mem_append]
+    have hpos : (mk a (attachInFirst elig i dd cs)).childrenOf[cs₁.length]? =
+      some (attachBelow elig i c') := by
+      simp [haif]
+    rcases hih c' hc'm (dd - 1) hd' with ⟨p', hp', k', hk', hdp', helig'⟩
+    refine ⟨cs₁.length :: p', .cons cs₁.length (attachBelow elig i c') hpos hp', k',
+      ?_, ?_, ?_⟩
+    · simpa [treeAt_cons] using hk'
+    · have hdp : depth (mk a (attachInFirst elig i dd cs)) (cs₁.length :: p') = dd := by
+        have hdp'nat : p'.length = dd - 1 := by simpa [depth] using hdp'
+        simp [depth]
+        omega
+      simpa [hdd] using hdp
+    · simpa [labelAt_cons] using helig'
+  · exact False.elim (hne c hc hdc)
+
+/-- The size grows by at most one through the `attachInFirst` branch. -/
+private theorem size_attachInFirst {a : ι} {dd : ℕ} {cs : List (WitnessTree ι)}
+    (hih : ∀ c ∈ cs, size (attachBelow elig i c) ≤ size c + 1) :
+    size (mk a (attachInFirst elig i dd cs)) ≤ size (mk a cs) + 1 := by
+  rcases attachInFirst_spec (elig := elig) (i := i) dd cs with
+    ⟨cs₁, c, cs₂, hcs, haif, hd, hne⟩ | ⟨haif, hne⟩
+  · have hc : c ∈ cs := by simp [hcs, List.mem_append]
+    rw [haif, hcs]
+    have hsize : size (attachBelow elig i c) ≤ size c + 1 := hih c hc
+    simp [List.map_append, List.sum_append]
+    omega
+  · simp [haif]
+
+/-- The label multiset gains exactly `i` through the `attachInFirst` branch. -/
+private theorem labels_attachInFirst {a : ι} {dd : ℕ} {cs : List (WitnessTree ι)}
+    (hfold : cs.foldl (fun m c =>
+        maxOption m ((deepestEligible elig i c).map (· + 1))) none = some dd)
+    (hih : ∀ c ∈ cs, ∀ d', deepestEligible elig i c = some d' →
+      (labels (attachBelow elig i c) : Multiset ι) = insert i (labels c : Multiset ι)) :
+    (labels (mk a (attachInFirst elig i dd cs)) : Multiset ι) =
+      insert i (labels (mk a cs) : Multiset ι) := by
+  rcases attachInFirst_spec (elig := elig) (i := i) dd cs with
+    ⟨cs₁, c, cs₂, hcs, haif, hd, hne⟩ | ⟨haif, hne⟩
+  · have hc : c ∈ cs := by simp [hcs, List.mem_append]
+    rw [haif, hcs]
+    simp [labels, List.flatMap_append, List.flatMap_cons]
+    have hperm : List.Perm (labels (attachBelow elig i c)) (i :: labels c) := by
+      simpa [Multiset.insert_eq_cons] using (hih c hc (dd - 1) hd)
+    refine List.Perm.trans ?_
+      (List.perm_middle (a := i) (l₁ := a :: List.flatMap labels cs₁)
+        (l₂ := labels c ++ List.flatMap labels cs₂))
+    exact List.Perm.cons a
+      (List.Perm.append_left (List.flatMap labels cs₁)
+        (List.Perm.append_right (List.flatMap labels cs₂) hperm))
+  · exfalso
+    have hatt := ((foldl_maxOption_eq_some
+      (fun c => (deepestEligible elig i c).map (· + 1)) cs dd).mp hfold).1
+    rcases hatt with ⟨c', hc', hc''⟩
+    rw [Option_map_succ_eq_some] at hc''
+    exact hne c' hc' hc''.1
+
+/-- `deepestEligible` returns `none` exactly when no vertex is eligible. -/
+theorem deepestEligible_eq_none (τ : WitnessTree ι) :
+    deepestEligible elig i τ = none ↔ ∀ p (hp : ValidPath τ p), ¬ elig i (labelAt hp) :=
+  (deepestEligible_spec τ).1
+
+/-- `deepestEligible` computes the maximum depth of an eligible vertex. -/
+theorem deepestEligible_eq_some (τ : WitnessTree ι) (d : ℕ) :
+    deepestEligible elig i τ = some d ↔
+      (∃ p, ∃ hp : ValidPath τ p, depth τ p = d ∧ elig i (labelAt hp)) ∧
+      ∀ p, ∀ hp : ValidPath τ p, elig i (labelAt hp) → depth τ p ≤ d :=
+  (deepestEligible_spec τ).2 d
+
+/-- No eligible vertex: the tree is unchanged. -/
+theorem attachBelow_eq_self_of_deepestEligible_none {τ : WitnessTree ι}
+    (h : deepestEligible elig i τ = none) : attachBelow elig i τ = τ := by
+  cases τ with
+  | mk a cs =>
+      simp [deepestEligible] at h
+      by_cases ha : elig i a
+      · simp [ha] at h
+      · simp [ha] at h
+        simp [attachBelow, ha, h]
+
+/-- The main spec (a): with a deepest eligible vertex at depth `d`, the new leaf `mk i []`
+is attached as a child of a depth-`d` eligible vertex. -/
+theorem attachBelow_spec {τ : WitnessTree ι} {d : ℕ} (h : deepestEligible elig i τ = some d) :
+    ∃ p, ∃ hp : ValidPath (attachBelow elig i τ) p, ∃ k : ℕ,
+      ∃ _ : (treeAt hp).childrenOf[k]? = some (mk i []),
+        depth (attachBelow elig i τ) p = d ∧ elig i (labelAt hp) := by
+  refine WitnessTree.rec
+      (motive_1 := fun τ => ∀ d, deepestEligible elig i τ = some d →
+        ∃ p, ∃ hp : ValidPath (attachBelow elig i τ) p, ∃ k : ℕ,
+          ∃ _ : (treeAt hp).childrenOf[k]? = some (mk i []),
+            depth (attachBelow elig i τ) p = d ∧ elig i (labelAt hp))
+      (motive_2 := fun cs => ∀ c ∈ cs, ∀ d, deepestEligible elig i c = some d →
+        ∃ p, ∃ hp : ValidPath (attachBelow elig i c) p, ∃ k : ℕ,
+          ∃ _ : (treeAt hp).childrenOf[k]? = some (mk i []),
+            depth (attachBelow elig i c) p = d ∧ elig i (labelAt hp)) ?_ ?_ ?_ τ d h
+  · intro a cs ih d hd
+    simp [deepestEligible] at hd
+    by_cases ha : elig i a
+    · cases hfold : cs.foldl (fun m c =>
+        maxOption m ((deepestEligible elig i c).map (· + 1))) none with
+      | none =>
+          have hd0 : 0 = d := by simpa [ha, hfold] using hd
+          subst d
+          refine ⟨[], .root, cs.length, ?_, ?_, ?_⟩
+          · simp [attachBelow, hfold, ha, treeAt]
+          · simp [depth]
+          · simpa [labelAt_nil, labelOf_attachBelow] using ha
+      | some dd =>
+          have hdd : dd = d := by simpa [ha, hfold] using hd
+          rw [show attachBelow elig i (mk a cs) = mk a (attachInFirst elig i dd cs) from by
+            simp [attachBelow, hfold]]
+          exact attachBelow_spec_attachInFirst (elig := elig) (i := i) (a := a) (cs := cs)
+            hfold hdd ih
+    · have hfold : cs.foldl (fun m c =>
+        maxOption m ((deepestEligible elig i c).map (· + 1))) none = some d := by
+        simpa [ha] using hd
+      rw [show attachBelow elig i (mk a cs) = mk a (attachInFirst elig i d cs) from by
+        simp [attachBelow, hfold]]
+      exact attachBelow_spec_attachInFirst (elig := elig) (i := i) (a := a) (cs := cs)
+        (dd := d) hfold rfl ih
+  · intro c hc
+    simp at hc
+  · intro c cs ihc ihcs c' hc'
+    rw [List.mem_cons] at hc'
+    rcases hc' with rfl | hc'
+    · exact ihc
+    · exact ihcs c' hc'
+
+/-- The new vertex has depth `d + 1` and label `i` (c). -/
+theorem attachBelow_newVertex {τ : WitnessTree ι} {d : ℕ}
+    (h : deepestEligible elig i τ = some d) :
+    ∃ p, ∃ hp : ValidPath (attachBelow elig i τ) p, ∃ k : ℕ,
+      ∃ _ : (treeAt hp).childrenOf[k]? = some (mk i []),
+        ∃ hpk : ValidPath (attachBelow elig i τ) (p ++ [k]),
+          depth (attachBelow elig i τ) (p ++ [k]) = d + 1 ∧ labelAt hpk = i := by
+  rcases attachBelow_spec (elig := elig) (i := i) (h := h) with ⟨p, hp, k, hk, hdp, helig⟩
+  refine ⟨p, hp, k, hk, validPath_append hp hk, ?_, ?_⟩
+  · have hplen : p.length = d := by simpa [depth] using hdp
+    simp [depth, List.length_append, hplen]
+  · simp [labelAt, treeAt_validPath_append hp hk, labelOf_mk]
+
+/-- Old vertices keep their labels: every old path stays valid, addressing the same label.
+Depths are definitionally the path length, hence automatically unchanged (b). -/
+theorem labelAt_attachBelow {τ : WitnessTree ι} {p : List ℕ} (hp : ValidPath τ p) :
+    ∃ hp' : ValidPath (attachBelow elig i τ) p, labelAt hp' = labelAt hp := by
+  refine ValidPath.rec (motive := fun {τ : WitnessTree ι} {p : List ℕ} (_hp : ValidPath τ p) =>
+      ∃ hp' : ValidPath (attachBelow elig i τ) p, labelAt hp' = labelAt _hp) ?_ ?_ hp
+  · intro τ
+    exact ⟨.root, by simp [labelAt_nil, labelOf_attachBelow]⟩
+  · intro τ p j c hc hvp ih
+    cases τ with
+    | mk a cs =>
+        cases hfold : cs.foldl (fun m c =>
+            maxOption m ((deepestEligible elig i c).map (· + 1))) none with
+        | none =>
+            by_cases ha : elig i a
+            · have hj : j < cs.length := by
+                exact (List.getElem?_eq_some_iff.mp hc).1
+              have hc' : (cs ++ [mk i []])[j]? = some c := by
+                simpa using (List.getElem?_append_left (l₁ := cs) (l₂ := [mk i []])
+                  (i := j) hj).trans hc
+              refine ⟨.cons j c ?_ hvp, ?_⟩
+              · simpa [attachBelow, hfold, ha] using hc'
+              · simp [labelAt_cons]
+            · refine ⟨.cons j c (by simpa [attachBelow, hfold, ha] using hc) hvp,
+                by simp [labelAt_cons]⟩
+        | some dd =>
+            rcases attachInFirst_childrenOf_eq (elig := elig) (i := i) (h := hc) with hc' | hc'
+            · refine ⟨.cons j c (by simpa [attachBelow, hfold] using hc') hvp,
+                by simp [labelAt_cons]⟩
+            · rcases ih with ⟨hvp', hl⟩
+              refine ⟨.cons j (attachBelow elig i c)
+                (by simpa [attachBelow, hfold] using hc') hvp',
+                by simpa [labelAt_cons] using hl⟩
+
+/-- The attachment is a single new leaf: the size grows by at most one. -/
+theorem size_attachBelow (τ : WitnessTree ι) : size (attachBelow elig i τ) ≤ size τ + 1 := by
+  refine WitnessTree.rec (motive_1 := fun τ => size (attachBelow elig i τ) ≤ size τ + 1)
+      (motive_2 := fun cs => ∀ c ∈ cs, size (attachBelow elig i c) ≤ size c + 1) ?_ ?_ ?_ τ
+  · intro a cs ih
+    cases hfold : cs.foldl (fun m c =>
+        maxOption m ((deepestEligible elig i c).map (· + 1))) none with
+    | none =>
+        by_cases ha : elig i a
+        · simp [attachBelow, hfold, ha, List.map_append, List.sum_append]
+          omega
+        · simp [attachBelow, hfold, ha]
+    | some dd =>
+        simpa [attachBelow, hfold] using size_attachInFirst (elig := elig) (i := i) (a := a) ih
+  · intro c hc
+    simp at hc
+  · intro c cs ihc ihcs c' hc'
+    rw [List.mem_cons] at hc'
+    rcases hc' with rfl | hc'
+    · exact ihc
+    · exact ihcs c' hc'
+
+/-- The attachment is a single new leaf: the label multiset gains exactly `i`. -/
+theorem labels_attachBelow {τ : WitnessTree ι} {d : ℕ}
+    (h : deepestEligible elig i τ = some d) :
+    (labels (attachBelow elig i τ) : Multiset ι) = insert i (labels τ : Multiset ι) := by
+  refine WitnessTree.rec
+      (motive_1 := fun τ => ∀ d, deepestEligible elig i τ = some d →
+        (labels (attachBelow elig i τ) : Multiset ι) = insert i (labels τ : Multiset ι))
+      (motive_2 := fun cs => ∀ c ∈ cs, ∀ d, deepestEligible elig i c = some d →
+        (labels (attachBelow elig i c) : Multiset ι) =
+          insert i (labels c : Multiset ι)) ?_ ?_ ?_ τ d h
+  · intro a cs ih d hd
+    simp [deepestEligible] at hd
+    by_cases ha : elig i a
+    · cases hfold : cs.foldl (fun m c =>
+        maxOption m ((deepestEligible elig i c).map (· + 1))) none with
+      | none =>
+          simp [attachBelow, hfold, ha, labels, List.flatMap_append, List.flatMap_cons]
+          refine List.Perm.trans
+            (List.Perm.cons a (List.perm_append_singleton i (List.flatMap labels cs)))
+            (List.Perm.swap i a (List.flatMap labels cs))
+      | some dd =>
+          rw [show attachBelow elig i (mk a cs) = mk a (attachInFirst elig i dd cs) from by
+            simp [attachBelow, hfold]]
+          exact labels_attachInFirst (elig := elig) (i := i) (a := a) (cs := cs) (dd := dd) hfold ih
+    · have hfold : cs.foldl (fun m c =>
+        maxOption m ((deepestEligible elig i c).map (· + 1))) none = some d := by
+        simpa [ha] using hd
+      rw [show attachBelow elig i (mk a cs) = mk a (attachInFirst elig i d cs) from by
+        simp [attachBelow, hfold]]
+      exact labels_attachInFirst (elig := elig) (i := i) (a := a) (cs := cs) (dd := d) hfold ih
+  · intro c hc
+    simp at hc
+  · intro c cs ihc ihcs c' hc'
+    rw [List.mem_cons] at hc'
+    rcases hc' with rfl | hc'
+    · exact ihc
+    · exact ihcs c' hc'
+
+/-- Properness is preserved, provided `i` is eligible for itself (as in the fold's
+eligibility relation) (d). -/
+theorem attachBelow_proper {τ : WitnessTree ι} (hii : elig i i) (hτ : Proper τ) :
+    Proper (attachBelow elig i τ) := by
+  refine WitnessTree.rec (motive_1 := fun τ => Proper τ → Proper (attachBelow elig i τ))
+      (motive_2 := fun cs => ∀ c ∈ cs, Proper c → Proper (attachBelow elig i c))
+        ?_ ?_ ?_ τ hτ
+  · intro a cs ih hτ
+    cases hfold : cs.foldl (fun m c =>
+        maxOption m ((deepestEligible elig i c).map (· + 1))) none with
+    | none =>
+        by_cases ha : elig i a
+        · have hnodup : (cs.map labelOf).Nodup := ((proper_mk a cs).mp hτ).1
+          have hproper : ∀ c ∈ cs, Proper c := ((proper_mk a cs).mp hτ).2
+          have hdisj : List.Disjoint (cs.map labelOf) [i] := by
+            rw [List.disjoint_left]
+            intro x hx1
+            rw [List.mem_map] at hx1
+            rcases hx1 with ⟨c, hc, rfl⟩
+            rw [List.mem_singleton]
+            intro hci
+            have hde : deepestEligible elig i c = none := by
+              have hf := (foldl_maxOption_eq_none
+                (fun c => (deepestEligible elig i c).map (· + 1)) cs).mp hfold
+              exact Option.map_eq_none_iff.mp (hf c hc)
+            exact (deepestEligible_eq_none (τ := c)).mp hde [] .root
+              (by simpa [labelAt_nil, hci] using hii)
+          have hnodup' : (cs.map labelOf ++ [i]).Nodup :=
+            List.Nodup.append hnodup (by simp) hdisj
+          have hproper' : ∀ c' ∈ cs ++ [mk i []], Proper c' := by
+            intro c' hc'
+            rw [List.mem_append] at hc'
+            rcases hc' with hc' | hc'
+            · exact hproper c' hc'
+            · rw [List.mem_singleton] at hc'
+              subst c'
+              simp
+          simpa [attachBelow, hfold, ha] using
+            ((proper_mk a (cs ++ [mk i []])).mpr
+              ⟨by simpa [List.map_append, labelOf_mk] using hnodup', hproper'⟩)
+        · simpa [attachBelow, hfold, ha] using hτ
+    | some dd =>
+        have hmap : (attachInFirst elig i dd cs).map labelOf = cs.map labelOf :=
+          attachInFirst_map_labelOf (elig := elig) (i := i) (dd := dd) cs
+        have hnodup' : ((attachInFirst elig i dd cs).map labelOf).Nodup := by
+          simpa [hmap] using ((proper_mk a cs).mp hτ).1
+        have hproper' : ∀ c' ∈ attachInFirst elig i dd cs, Proper c' := by
+          intro c' hc'
+          rcases attachInFirst_spec (elig := elig) (i := i) dd cs with
+            ⟨cs₁, c₂, cs₂, hcs, haif, hd, hne⟩ | ⟨haif, hne⟩
+          · rw [haif, List.mem_append] at hc'
+            rcases hc' with hc' | hc'
+            · have hc'cs : c' ∈ cs := by simpa [hcs, List.mem_append] using Or.inl hc'
+              exact ((proper_mk a cs).mp hτ).2 c' hc'cs
+            · rw [List.mem_cons] at hc'
+              rcases hc' with rfl | hc'
+              · have hc₂cs : c₂ ∈ cs := by
+                  simp [hcs, List.mem_append]
+                exact ih c₂ hc₂cs (((proper_mk a cs).mp hτ).2 c₂ hc₂cs)
+              · have hc'cs : c' ∈ cs := by
+                  simpa [hcs, List.mem_append] using Or.inr (Or.inr hc')
+                exact ((proper_mk a cs).mp hτ).2 c' hc'cs
+          · rw [haif] at hc'
+            exact ((proper_mk a cs).mp hτ).2 c' hc'
+        simpa [attachBelow, hfold] using
+          ((proper_mk a (attachInFirst elig i dd cs)).mpr ⟨hnodup', hproper'⟩)
+  · intro c hc
+    simp at hc
+  · intro c cs ihc ihcs c' hc'
+    rw [List.mem_cons] at hc'
+    rcases hc' with rfl | hc'
+    · exact ihc
+    · exact ihcs c' hc'
+
+end AttachSpec
 
 end WitnessTree
 
