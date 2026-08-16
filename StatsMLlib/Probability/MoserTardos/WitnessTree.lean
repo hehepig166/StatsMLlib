@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 Authors: Zhu Zekai
 -/
 import StatsMLlib.Probability.MoserTardos.VariableModel
+import StatsMLlib.Probability.MoserTardos.Algorithm
 
 /-!
 # Witness trees
@@ -12,7 +13,9 @@ This file defines the witness-tree type used by the Moser–Tardos witness-tree 
 a rooted tree whose vertices carry labels in `ι` and whose children form an ordered list.
 Vertices are addressed by paths (lists of child indices); it also defines the structural
 predicates `Proper` and `IsGood` (the hypothesis the coupling consumes) and a manually
-written `DecidableEq` instance.
+written `DecidableEq` instance. It also constructs the witness tree of an execution log:
+the reverse-scan construction `treeAt` (30.3), its time-stripping `forgetTime`, and the
+occurring tree `T`.
 
 ## Main definitions
 
@@ -31,6 +34,13 @@ written `DecidableEq` instance.
 * `labels`: the labels of all vertices, in preorder.
 * `validPath_append`: appends a child index to a valid path (data-valued, like
   `ValidPath` itself).
+* `treeElig`: the time-labeled lift of Γ⁺-eligibility — same event, or overlapping
+  variable sets (an `abbrev`, so the `Decidable` instance for `treeAt` synthesizes).
+* `treeAt` (the construction fold, 30.3 — distinct from the path-API `treeAt` above):
+  the reverse-scan `foldr` over `List.range t` building the witness tree of a log
+  prefix, attaching each occurring entry below a deepest eligible vertex.
+* `forgetTime`: drops the time component of the labels (shape-preserving).
+* `T`: the occurring witness tree `T ω t` of the execution table at time `t`.
 
 ## Main results
 
@@ -49,6 +59,14 @@ written `DecidableEq` instance.
   `size_attachBelow`/`labels_attachBelow` (the attachment is a single new leaf),
   `attachBelow_proper` (properness preserved).
 * `treeAt_validPath_append`: the subtree at an appended path is the appended child.
+* The construction root-label lemmas (30.6's injectivity inputs): `treeAt_root_label`
+  (the root of the construction tree is the entry at time `t`) and `T_root_label` (the
+  root of `T ω t` is the resampled event).
+* The `forgetTime` transport API (30.7's inputs): `labelOf_forgetTime`/
+  `childrenOf_forgetTime`/`size_forgetTime` (root label, children, and size project
+  through the time-stripping), `forgetTime_getElem?`/`validPath_forgetTime`/
+  `treeAt_forgetTime`/`labelAt_forgetTime` (child access, paths, subtrees, and labels
+  transport).
 
 ## References
 
@@ -1074,5 +1092,174 @@ theorem attachBelow_proper {τ : WitnessTree ι} (hii : elig i i) (hτ : Proper 
 end AttachSpec
 
 end WitnessTree
+
+/-! ## The witness-tree construction (30.3): treeElig / treeAt / forgetTime / T -/
+
+section TreeAt
+
+variable {ι : Type u}
+variable {κ : Type u} [DecidableEq κ]
+variable {Ω : κ → Type v}
+variable {N : ℕ}
+variable (vbl : ι → Finset κ)
+variable (A : ι → Set (Π j, Ω j))
+variable (pick : {S : Set ι // S.Nonempty} → ι)
+variable (hpick : ∀ S, pick S ∈ S.1)
+
+/-- Eligibility of a new time-labeled entry `p = (s, i)` for attachment below a vertex
+labeled `q = (s', i')`: same event, or overlapping variable sets (the time-labeled lift of
+Γ⁺-membership; the notes' §9 insertion rule). An `abbrev` so that typeclass synthesis can
+unfold it to synthesize `Decidable (treeElig vbl a b)` from `[DecidableEq ι]`
+(`instDecidableEq` on `p.2 = q.2`) and `[DecidableEq κ]` (the `∩`; `Finset.decidableNonempty`
+is unconditional). -/
+abbrev treeElig (vbl : ι → Finset κ) (p q : ℕ × ι) : Prop :=
+  p.2 = q.2 ∨ (vbl p.2 ∩ vbl q.2).Nonempty
+
+/-- The witness tree built from the log prefix `0..t`: the root is the entry at time `t`
+(a dummy label when `Λ t = none` — the tree is only consumed at genuine times, 30.6/40.3
+all carry `t < R`), and the earlier entries `t-1, …, 0` are scanned in reverse; `none`
+entries create no vertex, each `some i` attaches a new leaf `(s, i)` below a deepest
+eligible vertex (30.2's `attachBelow`). The reverse scan is a `foldr` over `List.range t`
+(`range t = [0, …, t-1]`, so `foldr` processes `t-1` first — no explicit `.reverse`;
+the prototype's `(range t).reverse.foldl` form is definitionally rewritten to exactly this
+`foldr` by `simp` via `List.foldl_reverse`, so the fold lemmas are `foldr`-shaped anyway).
+Computable: the dummy needs only the explicit `[Inhabited ι]`. -/
+def treeAt [DecidableEq ι] [Inhabited ι] (vbl : ι → Finset κ) (Λ : ℕ → Option ι)
+    (t : ℕ) : WitnessTree (ℕ × ι) :=
+  (List.range t).foldr
+    (fun s τ => match Λ s with
+      | none => τ
+      | some i => WitnessTree.attachBelow (treeElig vbl) (s, i) τ)
+    (match Λ t with
+      | none => WitnessTree.mk (t, default) []
+      | some i => WitnessTree.mk (t, i) [])
+
+/-- Drop the time component of the labels (shape-preserving). -/
+def forgetTime : WitnessTree (ℕ × ι) → WitnessTree ι
+  | WitnessTree.mk p cs => WitnessTree.mk p.2 (cs.map forgetTime)
+
+/-- The witness tree at time `t` of the execution table `ω`: the occurring tree of the
+padded log. `noncomputable` because `log` is. -/
+noncomputable def T [DecidableEq ι] [Inhabited ι] (ω : ΩN N Ω) (t : ℕ) : WitnessTree ι :=
+  forgetTime (treeAt vbl (log vbl A pick hpick ω) t)
+
+/-! ## forgetTime round-trips -/
+
+/-- `forgetTime` projects the root label. -/
+theorem labelOf_forgetTime (τ : WitnessTree (ℕ × ι)) :
+    WitnessTree.labelOf (forgetTime τ) = (WitnessTree.labelOf τ).2 := by
+  cases τ with
+  | mk p cs => simp [forgetTime]
+
+/-- `forgetTime` maps the children pointwise. -/
+theorem childrenOf_forgetTime (τ : WitnessTree (ℕ × ι)) :
+    WitnessTree.childrenOf (forgetTime τ) = (WitnessTree.childrenOf τ).map forgetTime := by
+  cases τ with
+  | mk p cs => simp [forgetTime]
+
+/-- `forgetTime` preserves the size. (`induction` rejects the nested inductive, so the
+proof goes through the generated recursor `WitnessTree.rec` with the list motive
+`∀ c ∈ cs, …`; the pointwise step is `List.map_congr_left`.) -/
+theorem size_forgetTime (τ : WitnessTree (ℕ × ι)) :
+    WitnessTree.size (forgetTime τ) = WitnessTree.size τ := by
+  refine WitnessTree.rec
+    (motive_1 := fun τ => WitnessTree.size (forgetTime τ) = WitnessTree.size τ)
+    (motive_2 := fun cs => ∀ c ∈ cs, WitnessTree.size (forgetTime c) = WitnessTree.size c)
+    (fun p cs ih => ?_) (by intro c hc; cases hc) (fun c cs ihc ihcs => ?_) τ
+  · simp [forgetTime]
+    exact congrArg List.sum (List.map_congr_left (fun c hc => ih c hc))
+  · intro c' hc'
+    rw [List.mem_cons] at hc'
+    rcases hc' with hEq | hIn
+    · subst c'
+      exact ihc
+    · exact ihcs c' hIn
+
+/-- The child-membership bridge through `forgetTime` (a theorem, not a `def`: it is a
+proposition, and as a named declaration its application inside `validPath_forgetTime`
+carries no embedded proof for the equation lemmas to rebuild). -/
+theorem forgetTime_getElem? {τ : WitnessTree (ℕ × ι)} {i : ℕ} {c : WitnessTree (ℕ × ι)}
+    (hc : τ.childrenOf[i]? = some c) : (forgetTime τ).childrenOf[i]? = some (forgetTime c) := by
+  rw [childrenOf_forgetTime, List.getElem?_map, hc]
+  rfl
+
+/-- A valid path in the time-labeled tree stays valid in its `forgetTime` image (the
+children list only gets mapped, so the same child indices address the corresponding
+vertices). Data-valued, like `ValidPath`; match the PATH first, then the proof (30.1's
+pattern) so the equation lemmas are clean. -/
+def validPath_forgetTime {τ : WitnessTree (ℕ × ι)} {p : List ℕ}
+    (hp : WitnessTree.ValidPath τ p) :
+    WitnessTree.ValidPath (forgetTime τ) p :=
+  match p with
+  | [] => .root
+  | i :: _ =>
+      match hp with
+      | .cons i c hc hvp =>
+          .cons i (forgetTime c) (forgetTime_getElem? hc) (validPath_forgetTime hvp)
+
+/-- The subtree at a transported path is the transported subtree. -/
+theorem treeAt_forgetTime {τ : WitnessTree (ℕ × ι)} {p : List ℕ}
+    (hp : WitnessTree.ValidPath τ p) :
+    WitnessTree.treeAt (validPath_forgetTime hp) = forgetTime (WitnessTree.treeAt hp) := by
+  induction p generalizing τ with
+  | nil =>
+      cases hp with
+      | root => rfl
+  | cons i p' ih =>
+      cases hp with
+      | cons i c hc hvp =>
+          rw [validPath_forgetTime, WitnessTree.treeAt_cons, ih, WitnessTree.treeAt_cons]
+
+/-- The label at a transported path is the projection of the original label. -/
+theorem labelAt_forgetTime {τ : WitnessTree (ℕ × ι)} {p : List ℕ}
+    (hp : WitnessTree.ValidPath τ p) :
+    WitnessTree.labelAt (validPath_forgetTime hp) = (WitnessTree.labelAt hp).2 := by
+  unfold WitnessTree.labelAt
+  rw [treeAt_forgetTime, labelOf_forgetTime]
+
+/-! ## Root-label lemmas (30.6's injectivity inputs) -/
+
+/-- `attachBelow` preserves the root label (private; derived from 30.2's integrated public
+spec (b) `labelAt_attachBelow` at the root path — the scratch's self-contained `cases`
+proof named 30.2's private `maxOption`, file-scoped and inaccessible from this block). -/
+private theorem labelOf_attachBelow [DecidableEq ι] (p : ℕ × ι)
+    (τ : WitnessTree (ℕ × ι)) :
+    WitnessTree.labelOf (WitnessTree.attachBelow (treeElig vbl) p τ) =
+      WitnessTree.labelOf τ := by
+  rcases WitnessTree.labelAt_attachBelow (elig := treeElig vbl) (i := p) (τ := τ) (p := [])
+    (hp := .root) with ⟨_hp', h⟩
+  simpa using h
+
+/-- The reverse-scan fold preserves the root label (the seed is generalized so the
+induction hypothesis applies after one `foldr` step). -/
+private theorem labelOf_foldr_treeAt [DecidableEq ι] (Λ : ℕ → Option ι) (l : List ℕ) :
+    ∀ τ : WitnessTree (ℕ × ι),
+      WitnessTree.labelOf (l.foldr (fun s τ => match Λ s with
+        | none => τ
+        | some i => WitnessTree.attachBelow (treeElig vbl) (s, i) τ) τ) =
+          WitnessTree.labelOf τ := by
+  induction l with
+  | nil => intro τ; rfl
+  | cons s l ih =>
+      intro τ
+      rw [List.foldr_cons]
+      cases Λ s
+      case none => simp [ih]
+      case some i => simp [ih, labelOf_attachBelow vbl]
+
+/-- The root of `treeAt` is the entry at time `t` (when genuine). -/
+theorem treeAt_root_label [DecidableEq ι] [Inhabited ι] {Λ : ℕ → Option ι} {t : ℕ}
+    {i : ι} (h : Λ t = some i) :
+    WitnessTree.labelOf (treeAt vbl Λ t) = (t, i) := by
+  simp [treeAt, h, labelOf_foldr_treeAt]
+
+/-- The root label of the occurring tree `T ω t` is the event resampled at time `t`. -/
+theorem T_root_label [DecidableEq ι] [Inhabited ι] {ω : ΩN N Ω} {t : ℕ} {i : ι}
+    (h : log vbl A pick hpick ω t = some i) :
+    WitnessTree.labelOf (T vbl A pick hpick ω t) = i := by
+  unfold T
+  rw [labelOf_forgetTime, treeAt_root_label vbl h]
+
+end TreeAt
 
 end MoserTardos
