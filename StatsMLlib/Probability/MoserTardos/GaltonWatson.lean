@@ -13,8 +13,8 @@ This file develops the Galton–Watson weight of a witness tree used in the proo
 Moser–Tardos resampling bound: the per-label LLL multiplier `x'`, the structural vertex fold
 `x'Prod`, the branching weight `gwWeight` of (17.3), and the telescope identity collapsing it
 to the `x'`-fold (Lemma 17.1), and the finite set `treesFinset i N` of bounded proper
-witness trees. It hosts items 50.1–50.3 (the sum bound `gwWeight_sum_le_one` of 50.3
-follows in a later item).
+witness trees. It hosts items 50.1–50.3: the telescope, the bounded-tree finiteness, and
+the canonical-tree sum bound `gwWeight_sum_le_one`.
 
 ## Main definitions
 
@@ -36,11 +36,17 @@ follows in a later item).
   `fintypeProperSizeLE`.
 * `treesFinset i N`: the finite set `𝒯_i(N) := {τ // Proper τ ∧ size τ ≤ N ∧
   labelOf τ = i}`.
+* `gwFinsetHeight vbl i h`: the finite set of canonical witness trees of height ≤ `h`
+  rooted at `i` — children assembled from a child-label set `C ⊆ Γ⁺(i)` in `attach` order.
+* `gwSumHeight vbl x i h`: the partial sum of `gwWeight` over `gwFinsetHeight vbl i h`.
 
 ## Main results
 
 * `gwWeight_telescope`: for a proper witness tree rooted at `i` with `x i ≠ 0` and all
   non-root labels nonzero, `gwWeight vbl x τ = ((1 - x i) / x i) * x'Prod vbl x τ`.
+* `gwWeight_sum_le_one`: under `0 ≤ x j ≤ 1`, the canonical Galton–Watson sum
+  `∑_{τ ∈ gwFinsetHeight vbl i h} gwWeight vbl x τ` is at most 1 (via the height
+  recurrence `gwSumHeight_succ` and the induction `gwSumHeight_le_one`).
 
 ## References
 
@@ -357,6 +363,357 @@ def treesFintype (i : ι) (N : ℕ) :
 vertices. -/
 def treesFinset (i : ι) (N : ℕ) : Finset (WitnessTree ι) :=
   (treesFintype i N).elems.map ⟨Subtype.val, Subtype.val_injective⟩
+
+/-! ## The canonical Galton–Watson tree domain and its sum (50.3)
+
+The bound `∑_{τ ∈ 𝒯_i(N)} gwWeight τ ≤ 1` is false over *all* ordered witness trees (each
+unordered skeleton of branching `d` contributes `d!` trees of equal weight — star-graph
+counterexample in the blueprint, 50.3 prep), so the sum ranges over `gwFinsetHeight`, the
+recursive finset of the trees the Γ⁺-indexed Galton–Watson process can produce: children
+assembled from a child-label set `C ⊆ Γ⁺(i)` in canonical `attach` order. The multinomial
+factorization of the height recurrence then holds by construction. -/
+
+/-- The canonical witness trees of height ≤ h rooted at i: one tree per child-label SET
+(children assembled from C ⊆ Γ⁺(i), ordered by `attach`). -/
+def gwFinsetHeight (vbl : ι → Finset κ) (i : ι) : ℕ → Finset (WitnessTree ι)
+  | 0 => {WitnessTree.mk i []}
+  | h + 1 => (gammaPlus vbl i).powerset.biUnion (fun C =>
+      (C.pi (fun B => gwFinsetHeight vbl B h)).image
+        (fun f : ∀ B, B ∈ C → WitnessTree ι =>
+          WitnessTree.mk i (C.attach.toList.map (fun x => f x.1 x.2))))
+
+/-- The Galton–Watson height-h partial sum. -/
+def gwSumHeight (vbl : ι → Finset κ) (x : ι → ℝ) (i : ι) (h : ℕ) : ℝ :=
+  ∑ τ ∈ gwFinsetHeight vbl i h, gwWeight vbl x τ
+
+/-- Domain invariant: every member is rooted at i. -/
+lemma labelOf_mem_gwFinsetHeight (vbl : ι → Finset κ) (i : ι) (h : ℕ) {τ : WitnessTree ι}
+    (hτ : τ ∈ gwFinsetHeight vbl i h) : WitnessTree.labelOf τ = i := by
+  induction h generalizing τ with
+  | zero =>
+    simp only [gwFinsetHeight, Finset.mem_singleton] at hτ
+    subst τ
+    rfl
+  | succ h _ih =>
+    simp only [gwFinsetHeight, Finset.mem_biUnion, Finset.mem_image] at hτ
+    rcases hτ with ⟨C, _hC, f, _hf, rfl⟩
+    rfl
+
+/-- Domain invariant: every member is proper. -/
+lemma proper_of_mem_gwFinsetHeight (vbl : ι → Finset κ) (i : ι) (h : ℕ) {τ : WitnessTree ι}
+    (hτ : τ ∈ gwFinsetHeight vbl i h) : WitnessTree.Proper τ := by
+  induction h generalizing i τ with
+  | zero =>
+    simp only [gwFinsetHeight, Finset.mem_singleton] at hτ
+    subst τ
+    simp
+  | succ h ih =>
+    simp only [gwFinsetHeight, Finset.mem_biUnion, Finset.mem_image] at hτ
+    rcases hτ with ⟨C, _hC, f, hf, rfl⟩
+    rw [proper_mk]
+    constructor
+    · rw [List.map_map]
+      change (C.attach.toList.map (fun x => labelOf (f x.1 x.2))).Nodup
+      rw [show C.attach.toList.map (fun x => labelOf (f x.1 x.2)) =
+          C.attach.toList.map (fun x => x.1) by
+        refine List.map_congr_left ?_
+        intro y _hy
+        exact labelOf_mem_gwFinsetHeight vbl y.1 h (Finset.mem_pi.mp hf y.1 y.2)]
+      exact (Finset.nodup_toList C.attach).map Subtype.coe_injective
+    · intro c hc
+      rcases List.mem_map.mp hc with ⟨y, _hy, rfl⟩
+      exact ih y.1 (Finset.mem_pi.mp hf y.1 y.2)
+
+/-- Domain invariant: every member satisfies the witness condition (children in Γ⁺). -/
+lemma witness_of_mem_gwFinsetHeight (vbl : ι → Finset κ) (i : ι) (h : ℕ)
+    {τ : WitnessTree ι} (hτ : τ ∈ gwFinsetHeight vbl i h) : IsWitnessTree vbl τ := by
+  induction h generalizing i τ with
+  | zero =>
+    simp only [gwFinsetHeight, Finset.mem_singleton] at hτ
+    subst τ
+    simp [IsWitnessTree]
+  | succ h ih =>
+    simp only [gwFinsetHeight, Finset.mem_biUnion, Finset.mem_image] at hτ
+    rcases hτ with ⟨C, hC, f, hf, rfl⟩
+    rw [IsWitnessTree]
+    constructor
+    · intro c hc
+      rcases List.mem_map.mp hc with ⟨y, _hy, rfl⟩
+      rw [labelOf_mem_gwFinsetHeight vbl y.1 h (Finset.mem_pi.mp hf y.1 y.2)]
+      exact (Finset.mem_powerset.mp hC) y.2
+    · intro c hc
+      rcases List.mem_map.mp hc with ⟨y, _hy, rfl⟩
+      exact ih y.1 (Finset.mem_pi.mp hf y.1 y.2)
+
+/-- The gwWeight is nonnegative under the box bounds. -/
+lemma gwWeight_nonneg (vbl : ι → Finset κ) (x : ι → ℝ) (hx0 : ∀ j, 0 ≤ x j)
+    (hx1 : ∀ j, x j ≤ 1) (τ : WitnessTree ι) : 0 ≤ gwWeight vbl x τ := by
+  refine WitnessTree.rec (motive_1 := fun τ => 0 ≤ gwWeight vbl x τ)
+    (motive_2 := fun cs => ∀ c ∈ cs, 0 ≤ gwWeight vbl x c)
+    (fun a cs ih => ?_) (by intro c hc; cases hc) (fun c cs ihc ihcs => ?_) τ
+  · rw [gwWeight]
+    apply mul_nonneg
+    · apply mul_nonneg
+      · exact List.prod_nonneg (fun y hy => by
+          rcases List.mem_map.mp hy with ⟨c, _hc, rfl⟩
+          exact hx0 (labelOf c))
+      · exact Finset.prod_nonneg (fun j _hj => sub_nonneg.mpr (hx1 j))
+    · exact List.prod_nonneg (fun y hy => by
+        rcases List.mem_map.mp hy with ⟨c, hc, rfl⟩
+        exact ih c hc)
+  · intro c hc
+    rcases List.mem_cons.mp hc with rfl | hc
+    · exact ihc
+    · exact ihcs c hc
+
+/-- The height-0 sum is the rejected-neighbor product. -/
+lemma gwSumHeight_zero (vbl : ι → Finset κ) (x : ι → ℝ) (i : ι) :
+    gwSumHeight vbl x i 0 = ∏ B ∈ gammaPlus vbl i, (1 - x B) := by
+  unfold gwSumHeight
+  change (∑ τ ∈ ({WitnessTree.mk i []} : Finset (WitnessTree ι)), gwWeight vbl x τ) =
+    ∏ B ∈ gammaPlus vbl i, (1 - x B)
+  rw [Finset.sum_singleton]
+  rw [gwWeight]
+  simp [Finset.filter_true]
+
+/-! ### 50.3 support lemmas for the recurrence -/
+
+private lemma map_eq_of_mem_of_map_eq {α β : Type u} {l : List α} {g₁ g₂ : α → β}
+    (h : l.map g₁ = l.map g₂) : ∀ x ∈ l, g₁ x = g₂ x := by
+  induction l with
+  | nil => intro x hx; cases hx
+  | cons a t ih =>
+    intro x hx
+    rw [List.mem_cons] at hx
+    rcases hx with rfl | hx
+    · simpa using congrArg List.head? h
+    · exact ih (by simpa using congrArg List.tail h) x hx
+
+omit [DecidableEq ι] [Fintype ι] in
+private lemma mem_map_attach_val (C : Finset ι) {j : ι} :
+    j ∈ C.attach.toList.map (fun x => x.1) ↔ j ∈ C := by
+  rw [List.mem_map]
+  constructor
+  · rintro ⟨x, _hx, rfl⟩
+    exact x.2
+  · intro hj
+    refine ⟨⟨j, hj⟩, ?_, rfl⟩
+    simp
+
+omit [DecidableEq κ] [Fintype ι] in
+private lemma toFinset_attach_map_val (C : Finset ι) :
+    (C.attach.toList.map (fun x => x.1)).toFinset = C := by
+  ext j
+  rw [List.mem_toFinset]
+  exact mem_map_attach_val C
+
+omit [Fintype ι] in
+private lemma toFinset_of_toList (s : Finset ι) : s.toList.toFinset = s := by
+  ext j
+  rw [List.mem_toFinset, Finset.mem_toList]
+
+omit [DecidableEq ι] [DecidableEq κ] [Fintype ι] in
+/-- The assemble map `(C, f) ↦ mk i (C.attach.toList.map f)` is injective in `f` for each
+fixed `C`: the child list equality `l₁ = l₂` forces `f₁ = f₂` on every element of
+`C.attach.toList` (an easy induction over the nodup list). -/
+private lemma assemble_injective (i : ι) (C : Finset ι) :
+    Function.Injective (fun f : ∀ B, B ∈ C → WitnessTree ι =>
+      WitnessTree.mk i (C.attach.toList.map (fun x => f x.1 x.2))) := by
+  intro f₁ f₂ hf
+  have hl : C.attach.toList.map (fun x => f₁ x.1 x.2) =
+      C.attach.toList.map (fun x => f₂ x.1 x.2) := by
+    simpa using congrArg WitnessTree.childrenOf hf
+  funext B hB
+  exact map_eq_of_mem_of_map_eq hl ⟨B, hB⟩
+    (Finset.mem_toList.mpr (Finset.mem_attach C ⟨B, hB⟩))
+
+/-- The per-`(C, f)` weight identity: the assembled tree's weight factors into the
+accepted-child product over `C` and the rejected product over `Γ⁺(i) \ C`. -/
+private lemma gwWeight_assemble (vbl : ι → Finset κ) (x : ι → ℝ) (i : ι) (h : ℕ)
+    (C : Finset ι) (f : ∀ B, B ∈ C → WitnessTree ι)
+    (hf : f ∈ C.pi (fun B => gwFinsetHeight vbl B h)) :
+    gwWeight vbl x (WitnessTree.mk i (C.attach.toList.map (fun y => f y.1 y.2))) =
+      (∏ y ∈ C.attach, x y.1 * gwWeight vbl x (f y.1 y.2)) *
+        ∏ B ∈ gammaPlus vbl i \ C, (1 - x B) := by
+  rw [gwWeight]
+  have hmap : (C.attach.toList.map (fun y => f y.1 y.2)).map
+      (fun c => x (labelOf c) * gwWeight vbl x c) =
+      C.attach.toList.map (fun y => x y.1 * gwWeight vbl x (f y.1 y.2)) := by
+    rw [List.map_map]
+    refine List.map_congr_left ?_
+    intro y _hy
+    change x (labelOf (f y.1 y.2)) * gwWeight vbl x (f y.1 y.2) =
+      x y.1 * gwWeight vbl x (f y.1 y.2)
+    rw [labelOf_mem_gwFinsetHeight vbl y.1 h (Finset.mem_pi.mp hf y.1 y.2)]
+  have hlabels : (C.attach.toList.map (fun y => f y.1 y.2)).map labelOf =
+      C.attach.toList.map (fun x => x.1) := by
+    rw [List.map_map]
+    refine List.map_congr_left ?_
+    intro y _hy
+    exact labelOf_mem_gwFinsetHeight vbl y.1 h (Finset.mem_pi.mp hf y.1 y.2)
+  have hprod : (C.attach.toList.map (fun y => x y.1 * gwWeight vbl x (f y.1 y.2))).prod =
+      ∏ y ∈ C.attach, x y.1 * gwWeight vbl x (f y.1 y.2) := by
+    rw [← List.prod_toFinset (f := fun y => x y.1 * gwWeight vbl x (f y.1 y.2))
+      (l := C.attach.toList) (Finset.nodup_toList C.attach)]
+    rw [toFinset_of_toList C.attach]
+  have hrej : ((gammaPlus vbl i).filter (fun j => j ∉
+      (C.attach.toList.map (fun y => f y.1 y.2)).map labelOf)).prod (fun j => 1 - x j) =
+      ∏ B ∈ gammaPlus vbl i \ C, (1 - x B) := by
+    rw [show (gammaPlus vbl i).filter (fun j => j ∉
+        (C.attach.toList.map (fun y => f y.1 y.2)).map labelOf) = gammaPlus vbl i \ C by
+      rw [hlabels]
+      ext j
+      simp only [Finset.mem_filter, Finset.mem_sdiff]
+      rw [mem_map_attach_val C]]
+  rw [show ((C.attach.toList.map (fun y => f y.1 y.2)).map (fun c => x (labelOf c))).prod *
+      (((gammaPlus vbl i).filter (fun j => j ∉
+        (C.attach.toList.map (fun y => f y.1 y.2)).map labelOf)).prod (fun j => 1 - x j)) *
+      ((C.attach.toList.map (fun y => f y.1 y.2)).map (gwWeight vbl x)).prod =
+      ((C.attach.toList.map (fun y => f y.1 y.2)).map
+        (fun c => x (labelOf c) * gwWeight vbl x c)).prod *
+        (((gammaPlus vbl i).filter (fun j => j ∉
+          (C.attach.toList.map (fun y => f y.1 y.2)).map labelOf)).prod (fun j => 1 - x j)) from by
+    calc
+      ((C.attach.toList.map (fun y => f y.1 y.2)).map (fun c => x (labelOf c))).prod *
+          (((gammaPlus vbl i).filter (fun j => j ∉
+            (C.attach.toList.map (fun y => f y.1 y.2)).map labelOf)).prod (fun j => 1 - x j)) *
+          ((C.attach.toList.map (fun y => f y.1 y.2)).map (gwWeight vbl x)).prod
+          = ((C.attach.toList.map (fun y => f y.1 y.2)).map (fun c => x (labelOf c))).prod *
+              ((C.attach.toList.map (fun y => f y.1 y.2)).map (gwWeight vbl x)).prod *
+              (((gammaPlus vbl i).filter (fun j => j ∉
+                (C.attach.toList.map (fun y => f y.1 y.2)).map labelOf)).prod
+                (fun j => 1 - x j)) := by
+        ring
+      _ = ((C.attach.toList.map (fun y => f y.1 y.2)).map
+          (fun c => x (labelOf c) * gwWeight vbl x c)).prod *
+              (((gammaPlus vbl i).filter (fun j => j ∉
+                (C.attach.toList.map (fun y => f y.1 y.2)).map labelOf)).prod
+                (fun j => 1 - x j)) := by
+        rw [List.prod_map_mul]]
+  rw [hmap, hprod, hrej]
+
+/-- The tuple factorization: summing the accepted-child product over all assemble functions
+is the product over `C` of the per-label height-`h` sums. -/
+private lemma sum_pi_gwWeight (vbl : ι → Finset κ) (x : ι → ℝ) (h : ℕ) (C : Finset ι) :
+    (∑ f ∈ C.pi (fun B => gwFinsetHeight vbl B h),
+        ∏ y ∈ C.attach, x y.1 * gwWeight vbl x (f y.1 y.2))
+      = ∏ B ∈ C, x B * gwSumHeight vbl x B h := by
+  rw [← Finset.prod_sum (s := C) (t := fun B => gwFinsetHeight vbl B h)
+    (f := fun B τ => x B * gwWeight vbl x τ)]
+  apply Finset.prod_congr rfl
+  intro B _hB
+  rw [← Finset.mul_sum]
+  rfl
+
+/-- The height recurrence (the multinomial identity). -/
+lemma gwSumHeight_succ (vbl : ι → Finset κ) (x : ι → ℝ) (i : ι) (h : ℕ) :
+    gwSumHeight vbl x i (h + 1) =
+      ∏ B ∈ gammaPlus vbl i, ((1 - x B) + x B * gwSumHeight vbl x B h) := by
+  let assemble : (C : Finset ι) → (∀ B, B ∈ C → WitnessTree ι) → WitnessTree ι :=
+    fun C f => WitnessTree.mk i (C.attach.toList.map (fun x => f x.1 x.2))
+  unfold gwSumHeight
+  change (∑ τ ∈ (gammaPlus vbl i).powerset.biUnion (fun C : Finset ι =>
+      (C.pi (fun B => gwFinsetHeight vbl B h)).image (assemble C)), gwWeight vbl x τ) =
+    ∏ B ∈ gammaPlus vbl i, ((1 - x B) + x B * gwSumHeight vbl x B h)
+  have hdisj : Set.PairwiseDisjoint (↑(gammaPlus vbl i).powerset)
+      (fun C : Finset ι => (C.pi (fun B => gwFinsetHeight vbl B h)).image (assemble C)) := by
+    intro C₁ _hC₁ C₂ _hC₂ hne
+    change Disjoint ((C₁.pi (fun B => gwFinsetHeight vbl B h)).image (assemble C₁))
+      ((C₂.pi (fun B => gwFinsetHeight vbl B h)).image (assemble C₂))
+    rw [Finset.disjoint_left]
+    intro τ hτ₁ hτ₂
+    rcases Finset.mem_image.mp hτ₁ with ⟨f₁, hf₁, h₁⟩
+    rcases Finset.mem_image.mp hτ₂ with ⟨f₂, hf₂, h₂⟩
+    have hl : C₁.attach.toList.map (fun x => f₁ x.1 x.2) =
+        C₂.attach.toList.map (fun x => f₂ x.1 x.2) := by
+      have h₁' : WitnessTree.mk i (C₁.attach.toList.map (fun x => f₁ x.1 x.2)) = τ := by
+        simpa [assemble] using h₁
+      have h₂' : WitnessTree.mk i (C₂.attach.toList.map (fun x => f₂ x.1 x.2)) = τ := by
+        simpa [assemble] using h₂
+      simpa using congrArg WitnessTree.childrenOf (h₁'.trans h₂'.symm)
+    have hlabels₁ : (C₁.attach.toList.map (fun x => f₁ x.1 x.2)).map labelOf =
+        C₁.attach.toList.map (fun x => x.1) := by
+      rw [List.map_map]
+      refine List.map_congr_left ?_
+      intro y _hy
+      exact labelOf_mem_gwFinsetHeight vbl y.1 h (Finset.mem_pi.mp hf₁ y.1 y.2)
+    have hlabels₂ : (C₂.attach.toList.map (fun x => f₂ x.1 x.2)).map labelOf =
+        C₂.attach.toList.map (fun x => x.1) := by
+      rw [List.map_map]
+      refine List.map_congr_left ?_
+      intro y _hy
+      exact labelOf_mem_gwFinsetHeight vbl y.1 h (Finset.mem_pi.mp hf₂ y.1 y.2)
+    exact hne (calc
+      C₁ = (C₁.attach.toList.map (fun x => x.1)).toFinset := (toFinset_attach_map_val C₁).symm
+      _ = (C₂.attach.toList.map (fun x => x.1)).toFinset := by
+        rw [← hlabels₁, ← hlabels₂, hl]
+      _ = C₂ := toFinset_attach_map_val C₂)
+  calc
+    (∑ τ ∈ (gammaPlus vbl i).powerset.biUnion (fun C : Finset ι =>
+        (C.pi (fun B => gwFinsetHeight vbl B h)).image (assemble C)), gwWeight vbl x τ)
+        = ∑ C ∈ (gammaPlus vbl i).powerset, ∑ f ∈ C.pi (fun B => gwFinsetHeight vbl B h),
+            gwWeight vbl x (assemble C f) := by
+      rw [Finset.sum_biUnion hdisj]
+      apply Finset.sum_congr rfl
+      intro C _hC
+      rw [Finset.sum_image]
+      exact (assemble_injective i C).injOn
+    _ = ∑ C ∈ (gammaPlus vbl i).powerset,
+        (∑ f ∈ C.pi (fun B => gwFinsetHeight vbl B h),
+          ∏ y ∈ C.attach, x y.1 * gwWeight vbl x (f y.1 y.2)) *
+          ∏ B ∈ gammaPlus vbl i \ C, (1 - x B) := by
+      apply Finset.sum_congr rfl
+      intro C _hC
+      calc
+        (∑ f ∈ C.pi (fun B => gwFinsetHeight vbl B h), gwWeight vbl x (assemble C f))
+            = ∑ f ∈ C.pi (fun B => gwFinsetHeight vbl B h),
+                (∏ y ∈ C.attach, x y.1 * gwWeight vbl x (f y.1 y.2)) *
+                  ∏ B ∈ gammaPlus vbl i \ C, (1 - x B) := by
+          apply Finset.sum_congr rfl
+          intro f hf
+          rw [gwWeight_assemble vbl x i h C f hf]
+        _ = (∑ f ∈ C.pi (fun B => gwFinsetHeight vbl B h),
+                ∏ y ∈ C.attach, x y.1 * gwWeight vbl x (f y.1 y.2)) *
+              ∏ B ∈ gammaPlus vbl i \ C, (1 - x B) := by
+          rw [Finset.sum_mul]
+    _ = ∑ C ∈ (gammaPlus vbl i).powerset,
+        (∏ B ∈ C, x B * gwSumHeight vbl x B h) * ∏ B ∈ gammaPlus vbl i \ C, (1 - x B) := by
+      apply Finset.sum_congr rfl
+      intro C _hC
+      rw [sum_pi_gwWeight vbl x h C]
+    _ = ∏ B ∈ gammaPlus vbl i, ((1 - x B) + x B * gwSumHeight vbl x B h) := by
+      rw [show (∏ B ∈ gammaPlus vbl i, ((1 - x B) + x B * gwSumHeight vbl x B h)) =
+          (∏ B ∈ gammaPlus vbl i, ((x B * gwSumHeight vbl x B h) + (1 - x B))) by
+        apply Finset.prod_congr rfl
+        intro B _hB
+        rw [add_comm]]
+      rw [Finset.prod_add (fun B => x B * gwSumHeight vbl x B h) (fun B => 1 - x B)
+        (gammaPlus vbl i)]
+
+/-- The height-h Galton–Watson sum is ≤ 1 under the box bounds. -/
+lemma gwSumHeight_le_one (vbl : ι → Finset κ) (x : ι → ℝ) (hx0 : ∀ j, 0 ≤ x j)
+    (hx1 : ∀ j, x j ≤ 1) (i : ι) (h : ℕ) : gwSumHeight vbl x i h ≤ 1 := by
+  induction h generalizing i with
+  | zero =>
+    rw [gwSumHeight_zero]
+    exact Finset.prod_le_one (fun B _hB => sub_nonneg.mpr (hx1 B))
+      (fun B _hB => sub_le_self _ (hx0 B))
+  | succ h ih =>
+    rw [gwSumHeight_succ]
+    exact Finset.prod_le_one (fun B _hB => add_nonneg (sub_nonneg.mpr (hx1 B))
+      (mul_nonneg (hx0 B) (by
+        unfold gwSumHeight
+        exact Finset.sum_nonneg (fun τ _hτ => gwWeight_nonneg vbl x hx0 hx1 τ))))
+      (fun B _hB => by
+        have hmul : x B * gwSumHeight vbl x B h ≤ x B := by
+          simpa using mul_le_mul_of_nonneg_left (ih B) (hx0 B)
+        nlinarith [sub_nonneg.mpr (hx1 B)])
+
+/-- **50.3 headline**: the canonical Galton–Watson sum is ≤ 1. -/
+lemma gwWeight_sum_le_one (vbl : ι → Finset κ) (x : ι → ℝ) (hx0 : ∀ j, 0 ≤ x j)
+    (hx1 : ∀ j, x j ≤ 1) (i : ι) (h : ℕ) :
+    ∑ τ ∈ gwFinsetHeight vbl i h, gwWeight vbl x τ ≤ 1 := by
+  simpa [gwSumHeight] using gwSumHeight_le_one vbl x hx0 hx1 i h
 
 end MoserTardos
 
