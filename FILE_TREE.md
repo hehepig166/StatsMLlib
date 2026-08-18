@@ -1,7 +1,7 @@
 # StatsMLlib file tree
 
 This document presents the public Lean source tree after the Mathlib-style subject refactor.
-`StatsMLlib/` contains 90 Lean modules under seven layer-one directories and no root-level Lean
+`StatsMLlib/` contains 97 Lean modules under seven layer-one directories and no root-level Lean
 files. A filesystem path such as `StatsMLlib/Probability/Process/Dudley.lean` corresponds to the Lean
 module `StatsMLlib.Probability.Process.Dudley`.
 
@@ -11,10 +11,10 @@ module `StatsMLlib.Probability.Process.Dudley`.
 | `LearningTheory` | 13 |
 | `LinearAlgebra` | 5 |
 | `MeasureTheory` | 2 |
-| `Probability` | 43 |
+| `Probability` | 50 |
 | `Statistics` | 21 |
 | `Topology` | 2 |
-| **Total** | **90** |
+| **Total** | **97** |
 
 ```text
 StatsMLlib/
@@ -101,6 +101,14 @@ StatsMLlib/
 │   │   ├── Cumulant.lean
 │   │   ├── Expectation.lean
 │   │   └── Exponential.lean
+│   ├── MoserTardos/
+│   │   ├── Algorithm.lean
+│   │   ├── Basic.lean
+│   │   ├── Coupling.lean
+│   │   ├── GaltonWatson.lean
+│   │   ├── Symmetric.lean
+│   │   ├── VariableModel.lean
+│   │   └── WitnessTree.lean
 │   ├── Process/
 │   │   ├── Dudley.lean
 │   │   ├── FiniteMaximum.lean
