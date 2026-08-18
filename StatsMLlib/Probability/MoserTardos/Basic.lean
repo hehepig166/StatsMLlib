@@ -2280,6 +2280,43 @@ theorem moserTardos_total {N : ℕ} (Ω : κ → Type v) [∀ j, MeasurableSpace
           intro i hi
           exact div_nonneg (hx₀ i) (sub_nonneg.mpr (le_of_lt (hx₁ i)))
 
+/-- The multiplicative Markov tail bound: the probability that the algorithm survives to
+time `N` (i.e. `R = N`), weighted by `N`, is at most the LLL sum `∑ i, x i / (1 - x i)`.
+True for all `N` (including `N = 0`, where the divided form is false). -/
+theorem moserTardos_tail {N : ℕ} (Ω : κ → Type v) [∀ j, MeasurableSpace (Ω j)]
+    (μ : ∀ j, Measure (Ω j)) [∀ j, IsProbabilityMeasure (μ j)]
+    (vbl : ι → Finset κ) (A : ι → Set (Π j, Ω j)) (hA : ∀ i, MeasurableSet (A i))
+    (hdet : ∀ i, DeterminedBy (A i) (vbl i))
+    (x : ι → ℝ) (hx₀ : ∀ i, 0 ≤ x i) (hx₁ : ∀ i, x i < 1)
+    (hLLL : ∀ i, μπ μ (A i) ≤ ENNReal.ofReal
+      (x i * ∏ j ∈ (overlapGraph vbl).neighborFinset i, (1 - x j)))
+    (pick : {S : Set ι // S.Nonempty} → ι) (hpick : ∀ S, pick S ∈ S.1) :
+    (N : ℝ≥0∞) * μN N μ {ω : ΩN N Ω | R vbl A pick hpick ω = N}
+      ≤ ENNReal.ofReal (∑ i, x i / (1 - x i)) := by
+  classical
+  let s : Set (ΩN N Ω) := {ω | R vbl A pick hpick ω = N}
+  calc
+    (N : ℝ≥0∞) * μN N μ s
+        = ∫⁻ ω : ΩN N Ω, s.indicator (fun _ => (N : ℝ≥0∞)) ω ∂ μN N μ := by
+          rw [lintegral_indicator_const
+            (hs := show MeasurableSet s from measurableSet_R_eq (vbl := vbl) (A := A)
+              (hA := hA) (pick := pick) (hpick := hpick) (N := N))
+            (c := (N : ℝ≥0∞))]
+    _ ≤ ∫⁻ ω : ΩN N Ω, (R vbl A pick hpick ω : ℝ≥0∞) ∂ μN N μ := by
+          apply lintegral_mono
+          intro ω
+          by_cases h : ω ∈ s
+          · rw [Set.indicator_of_mem h]
+            change (N : ℝ≥0∞) ≤ (R vbl A pick hpick ω : ℝ≥0∞)
+            have hN : R vbl A pick hpick ω = N := h
+            rw [hN]
+          · rw [Set.indicator_of_notMem h]
+            exact zero_le
+    _ ≤ ENNReal.ofReal (∑ i, x i / (1 - x i)) := by
+          exact moserTardos_total (N := N) (Ω := Ω) (μ := μ) (vbl := vbl) (A := A)
+            (hA := hA) (hdet := hdet) (x := x) (hx₀ := hx₀) (hx₁ := hx₁)
+            (hLLL := hLLL) (pick := pick) (hpick := hpick)
+
 end MainTheorem
 
 end MoserTardos
