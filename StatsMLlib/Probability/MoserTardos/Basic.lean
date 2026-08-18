@@ -5,6 +5,7 @@ Authors: Zhu Zekai
 -/
 import StatsMLlib.Probability.MoserTardos.WitnessTree
 import StatsMLlib.Probability.MoserTardos.GaltonWatson
+import StatsMLlib.Probability.MoserTardos.Coupling
 
 /-!
 # The canonical witness tree and the counting identity
@@ -34,6 +35,13 @@ event `i` equals the sum over the canonical Galton–Watson domain
 * `log_eq_some_iff_labelOf_T`: before the stopping time, the log resampled `i` exactly
   when the witness tree is rooted at `i`.
 * `countLog_eq_sum_card`: the counting identity (fiber-card form).
+* `check_canon` / `isGood_canon`: the τ-check and `IsGood` are invariant under the
+  canonical form (properness is load-bearing — `canon` drops duplicate-label children).
+* `coupling_canon` / `occurrence_canon_le_treeProd`: the canonical coupling — the
+  canonical occurrence event is bounded by `treeProd A σ`.
+* `canon_T_injective`: two occurring trees with equal canonical forms have equal times.
+* `moserTardos_bound`: the main theorem — the expected number of resamplings of `i`
+  in the first `N` steps is at most `x i / (1 - x i)` under the LLL condition.
 -/
 
 set_option autoImplicit false
@@ -1028,6 +1036,1143 @@ theorem aemeasurable_card_fiber (μ : Measure (ΩN N Ω)) (σ : WitnessTree ι) 
   exact (hcast.comp hcard).aemeasurable
 
 end MeasurableOccurrence
+
+/-! ## The main theorem: the Moser–Tardos bound (60.2)
+
+Statement set per the 2026-08-17 Survey (blueprint 60.2 log row + prep), with the
+three load-bearing corrections the Setup pinned:
+
+(A) the 40.3-side re-shaping: `treeProfile_canon` / `check_canon` / `isGood_canon` /
+`coupling_canon` / uniform wrapper `occurrence_canon_le_treeProd`;
+(B) `canon_T_injective` (replaces the FALSE `T_size_eq`, correction (1)) + private
+`fiber_card_le_one`;
+(C) private ℝ/ENNReal bridges: `x'_nonneg` / `gwWeight_mul_x_eq` (correction (2)) /
+`x'Prod_eq_div_mul_gwWeight` / `treeProd_le_ofReal_x'Prod`;
+(D) measurability: imported (20.5 landed after the Survey ran) — no private slice;
+(E) headline `moserTardos_bound` (exact pinned lintegral form; 60.3–60.5 consume it
+unchanged).
+
+The Survey corrections: (1) `T_size_eq` is FALSE (counterexample in the blueprint
+prep — a table violating `b` at times 0,1 and `a` at time 2 gives `size (T ω 2) = 1`);
+(2) 50.1's division-form `gwWeight_telescope` is unusable here (`hx₀` allows
+`x j = 0`); (3) `coupling_canon`'s `hN` is not available for
+`σ ∈ gwFinsetHeight vbl i (N-1)`, hence the uniform wrapper. Consequences: the
+informal's `by_cases x i = 0` is subsumed by the uniform chain; `hLLL` enters only
+via `treeProd_le_ofReal_x'Prod`'s per-node step (definitional after `unfold x'`,
+via private `x'_nonneg`).
+
+Transcription choices: the four private re-derivations of Basic.lean's own
+file-scoped privates (`eq_of_labelOf_eq_of_nodup`, `canonChild_spec`,
+`nodup_map_of_labelOf_inj`, `canonChildren_perm` — same statements) are dropped:
+in-file privates are visible to later sections of the same file, so this section
+uses the originals directly; `length_filter_range_lt` (private in WitnessTree.lean)
+is re-derived here as a private; the check/isGood path-correspondence privates were
+deliberately NOT stubbed — the Proof agent designed the lift machinery
+(`canonLiftCert`, label- and length-preserving through the child permutation).
+
+-/
+
+section MainTheorem
+
+variable {ι : Type u} [DecidableEq ι] [Inhabited ι] [Fintype ι]
+variable {κ : Type u} [DecidableEq κ] [Fintype κ]
+variable {Ω : κ → Type v} [∀ j, MeasurableSpace (Ω j)]
+variable (μ : ∀ j, Measure (Ω j)) [∀ j, IsProbabilityMeasure (μ j)]
+variable (vbl : ι → Finset κ)
+variable (A : ι → Set (Π j, Ω j))
+variable (hA : ∀ i, MeasurableSet (A i))
+variable (hdet : ∀ i, DeterminedBy (A i) (vbl i))
+variable (x : ι → ℝ)
+variable (hx₀ : ∀ i, 0 ≤ x i)
+variable (hx₁ : ∀ i, x i < 1)
+variable (hLLL : ∀ i, μπ μ (A i) ≤ ENNReal.ofReal
+  (x i * ∏ j ∈ (overlapGraph vbl).neighborFinset i, (1 - x j)))
+variable (pick : {S : Set ι // S.Nonempty} → ι)
+variable (hpick : ∀ S, pick S ∈ S.1)
+variable {N : ℕ}
+
+/-! ## Path correspondence between `τ` and `canon τ` (40.3-side reshaping machinery) -/
+
+/-- The label-sorted re-selection of the children — the order `canon` assembles its
+children in. -/
+private def canonChildrenList (cs : List (WitnessTree ι)) : List (WitnessTree ι) :=
+  ((cs.map labelOf).toFinset).attach.toList.map
+    (fun x => (cs.find? (fun c => labelOf c = x.1)).getD (WitnessTree.mk x.1 []))
+
+omit [Inhabited ι] [Fintype ι] in
+/-- The canonical children of a node are the `canon`-image of the re-selected children
+(the one-map form `canon` uses vs the two-map shorthand). -/
+private lemma canonChildren_eq_map_canon {cs : List (WitnessTree ι)} :
+    (((cs.map labelOf).toFinset).attach.toList.map
+      (fun x => canon ((cs.find? (fun c => labelOf c = x.1)).getD (WitnessTree.mk x.1 [])))) =
+    (canonChildrenList cs).map canon := by
+  rw [canonChildrenList]
+  rw [List.map_map]
+  rfl
+
+omit [Inhabited ι] [Fintype ι] in
+/-- Decompose a canonical-child membership: from `c'` in the canonical children of `cs`,
+the original child `c` selected for `c'`'s label satisfies `c ∈ cs` and `c' = canon c`. -/
+private lemma canonChild_pack {cs : List (WitnessTree ι)} {c' : WitnessTree ι}
+    (hc' : c' ∈ (canonChildrenList cs).map canon) :
+    ∃ c : WitnessTree ι, c ∈ cs ∧ c' = canon c := by
+  rw [← canonChildren_eq_map_canon] at hc'
+  rw [List.mem_map] at hc'
+  rcases hc' with ⟨x, hx, rfl⟩
+  refine ⟨(cs.find? (fun c => labelOf c = x.1)).getD (WitnessTree.mk x.1 []),
+    (canonChild_spec x.2).1, ?_⟩
+  rfl
+
+omit [Inhabited ι] [Fintype ι] in
+/-- The canonical children of any node are label-Nodup, hence Nodup. -/
+private lemma canonChildren_nodup {cs : List (WitnessTree ι)} :
+    ((canonChildrenList cs).map canon).Nodup := by
+  have hlabels : (((canonChildrenList cs).map canon).map labelOf).Nodup := by
+    rw [List.map_map]
+    have hcongr : (canonChildrenList cs).map (fun c => labelOf (canon c)) =
+        (canonChildrenList cs).map (fun c => labelOf c) := by
+      refine List.map_congr_left ?_
+      intro c hc
+      rw [labelOf_canon]
+    change ((canonChildrenList cs).map (fun c => labelOf (canon c))).Nodup
+    rw [hcongr]
+    have hbase : (canonChildrenList cs).map labelOf =
+        ((cs.map labelOf).toFinset).attach.toList.map (fun x => x.1) := by
+      unfold canonChildrenList
+      rw [List.map_map]
+      refine List.map_congr_left ?_
+      intro x hx
+      exact (canonChild_spec x.2).2
+    rw [hbase]
+    exact List.Nodup.map Subtype.coe_injective
+      (Finset.nodup_toList ((cs.map labelOf).toFinset).attach)
+  exact List.Nodup.of_map labelOf hlabels
+
+/-- The path-certificate lift: a valid path in `canon τ` lifts to a valid path in `τ` —
+the reindexed preimage (each canonical child index is reindexed to the position of the
+selected original child; the child's path is lifted recursively). Data-valued with the
+certificate so the preservation lemmas unfold it (30.1/30.7's pattern: match the PATH
+first; the child witness is `Classical.choose`, inlined — a wrapper breaks defeq at the
+instances transparency; the recursive call receives the explicit `cast (congrArg …)`,
+cf. `validPath_of_forgetTime`). -/
+noncomputable def canonLiftCert {τ : WitnessTree ι} (hprop : Proper τ) {p : List ℕ}
+    (hp : ValidPath (canon τ) p) : Σ q : List ℕ, ValidPath τ q :=
+  match p with
+  | [] => ⟨[], .root⟩
+  | i' :: p' =>
+      match hp with
+      | .cons _ c' hc' hvp =>
+          match τ with
+          | mk a cs =>
+              let hproper : ∀ c ∈ cs, Proper c := ((WitnessTree.proper_mk a cs).mp hprop).2
+              let hmem : c' ∈ (canonChildrenList cs).map canon := by
+                rw [← canonChildren_eq_map_canon]
+                simpa only [canon.eq_1, WitnessTree.childrenOf_mk] using
+                  (List.mem_of_getElem? hc')
+              let c := Classical.choose (canonChild_pack hmem)
+              let hspec := Classical.choose_spec (canonChild_pack hmem)
+              let r := canonLiftCert (hproper c hspec.1)
+                (cast (congrArg (fun x => ValidPath x p') hspec.2) hvp)
+              ⟨List.idxOf c cs :: r.1, .cons (List.idxOf c cs) c
+                (List.getElem?_idxOf hspec.1) r.2⟩
+
+/-- The lifted path is valid in `τ`. -/
+private def validPath_canonLift {τ : WitnessTree ι} (hprop : Proper τ) {p : List ℕ}
+    (hp : ValidPath (canon τ) p) : ValidPath τ (canonLiftCert hprop hp).1 :=
+  (canonLiftCert hprop hp).2
+
+omit [Inhabited ι] [Fintype ι] in
+/-- The lift preserves path length. -/
+private lemma length_canonLift {τ : WitnessTree ι} (hprop : Proper τ) {p : List ℕ}
+    (hp : ValidPath (canon τ) p) : (canonLiftCert hprop hp).1.length = p.length := by
+  induction p generalizing τ with
+  | nil => simp [canonLiftCert]
+  | cons i' p' ih =>
+      cases hp with
+      | cons _ c' hc' hvp =>
+          cases τ with
+          | mk a cs =>
+              let hproper : ∀ c ∈ cs, Proper c := ((WitnessTree.proper_mk a cs).mp hprop).2
+              let hmem : c' ∈ (canonChildrenList cs).map canon := by
+                rw [← canonChildren_eq_map_canon]
+                simpa only [canon.eq_1, WitnessTree.childrenOf_mk] using
+                  (List.mem_of_getElem? hc')
+              let c := Classical.choose (canonChild_pack hmem)
+              let hspec := Classical.choose_spec (canonChild_pack hmem)
+              simp only [canonLiftCert]
+              rw [List.length_cons, List.length_cons]
+              exact congrArg (fun n : ℕ => n + 1) (ih (hproper c hspec.1)
+                (cast (congrArg (fun x => ValidPath x p') hspec.2) hvp))
+
+omit [Inhabited ι] [Fintype ι] in
+/-- The lift preserves vertex labels. -/
+private lemma labelAt_canonLift {τ : WitnessTree ι} (hprop : Proper τ) {p : List ℕ}
+    (hp : ValidPath (canon τ) p) :
+    labelAt (canonLiftCert hprop hp).2 = labelAt hp := by
+  induction p generalizing τ with
+  | nil =>
+      cases hp with
+      | root => simp [canonLiftCert, labelOf_canon]
+  | cons i' p' ih =>
+      cases hp with
+      | cons _ c' hc' hvp =>
+          cases τ with
+          | mk a cs =>
+              let hproper : ∀ c ∈ cs, Proper c := ((WitnessTree.proper_mk a cs).mp hprop).2
+              let hmem : c' ∈ (canonChildrenList cs).map canon := by
+                rw [← canonChildren_eq_map_canon]
+                simpa only [canon.eq_1, WitnessTree.childrenOf_mk] using
+                  (List.mem_of_getElem? hc')
+              let c := Classical.choose (canonChild_pack hmem)
+              let hspec := Classical.choose_spec (canonChild_pack hmem)
+              simp only [canonLiftCert]
+              change labelAt ((canonLiftCert (hproper c hspec.1)
+                (cast (congrArg (fun x => ValidPath x p') hspec.2) hvp)).snd) = labelAt hvp
+              rw [ih (hproper c hspec.1)
+                (cast (congrArg (fun x => ValidPath x p') hspec.2) hvp)]
+              exact labelAt_cast hspec.2 hvp
+
+omit [Inhabited ι] [Fintype ι] in
+/-- The lift commutes with casts along tree equalities (the glue for the injectivity
+transport). -/
+private lemma canonLift_cert_cast {τ τ' : WitnessTree ι} (h : τ = τ') (hprop : Proper τ)
+    (hprop' : Proper τ') {p : List ℕ} (hp : ValidPath (canon τ) p) :
+    (canonLiftCert hprop'
+      (cast (congrArg (fun x => ValidPath x p) (congrArg canon h)) hp)).1 =
+      (canonLiftCert hprop hp).1 := by
+  subst h
+  rfl
+
+omit [Inhabited ι] [Fintype ι] in
+/-- The lift is injective on paths: two canonical paths lifting to the same path agree
+(the per-node reindex is injective by `idxOf_inj` — the canonical children are
+label-Nodup — plus the recursive injectivity). -/
+private lemma canonLift_injective {τ : WitnessTree ι} (hprop : Proper τ)
+    {p q : List ℕ} (hp : ValidPath (canon τ) p) (hq : ValidPath (canon τ) q)
+    (h : (canonLiftCert hprop hp).1 = (canonLiftCert hprop hq).1) : p = q := by
+  induction p generalizing τ q with
+  | nil =>
+      cases q with
+      | nil => rfl
+      | cons j q' =>
+          cases hq with
+          | cons _ d' hd' hvq =>
+              cases τ with
+              | mk a cs =>
+                  simp only [canonLiftCert] at h
+                  cases h
+  | cons i' p' ih =>
+      cases q with
+      | nil =>
+          cases hp with
+          | cons _ c' hc' hvp =>
+              cases τ with
+              | mk a cs =>
+                  simp only [canonLiftCert] at h
+                  cases h
+      | cons j' q' =>
+          cases hp with
+          | cons _ c' hc' hvp =>
+              cases hq with
+              | cons _ d' hd' hvq =>
+                  cases τ with
+                  | mk a cs =>
+                      let hproper : ∀ c ∈ cs, Proper c :=
+                        ((WitnessTree.proper_mk a cs).mp hprop).2
+                      let hmem₁ : c' ∈ (canonChildrenList cs).map canon := by
+                        rw [← canonChildren_eq_map_canon]
+                        simpa only [canon.eq_1, WitnessTree.childrenOf_mk] using
+                          (List.mem_of_getElem? hc')
+                      let hmem₂ : d' ∈ (canonChildrenList cs).map canon := by
+                        rw [← canonChildren_eq_map_canon]
+                        simpa only [canon.eq_1, WitnessTree.childrenOf_mk] using
+                          (List.mem_of_getElem? hd')
+                      let c₁ := Classical.choose (canonChild_pack hmem₁)
+                      let c₂ := Classical.choose (canonChild_pack hmem₂)
+                      let hspec₁ := Classical.choose_spec (canonChild_pack hmem₁)
+                      let hspec₂ := Classical.choose_spec (canonChild_pack hmem₂)
+                      simp only [canonLiftCert] at h
+                      have hIdx : List.idxOf c₁ cs = List.idxOf c₂ cs := (List.cons.inj h).1
+                      have hc12 : c₁ = c₂ := (List.idxOf_inj hspec₁.1).mp hIdx
+                      have hcd : c' = d' :=
+                        hspec₁.2.trans ((congrArg canon hc12).trans hspec₂.2.symm)
+                      have hij' : i' = j' := by
+                        have hnodup :
+                            ((((cs.map labelOf).toFinset).attach.toList.map
+                              (fun x => canon ((cs.find? (fun c => labelOf c = x.1)).getD
+                                (WitnessTree.mk x.1 []))))).Nodup := by
+                          rw [canonChildren_eq_map_canon]
+                          exact canonChildren_nodup (cs := cs)
+                        have hget₁ := List.getElem?_eq_some_iff.mp hc'
+                        have hget₂ := List.getElem?_eq_some_iff.mp hd'
+                        have hb₁ : i' < (((cs.map labelOf).toFinset).attach.toList.map
+                            (fun x => canon ((cs.find? (fun c => labelOf c = x.1)).getD
+                              (WitnessTree.mk x.1 [])))).length := by
+                          simpa only [canon.eq_1, WitnessTree.childrenOf_mk] using hget₁.1
+                        have hb₂ : j' < (((cs.map labelOf).toFinset).attach.toList.map
+                            (fun x => canon ((cs.find? (fun c => labelOf c = x.1)).getD
+                              (WitnessTree.mk x.1 [])))).length := by
+                          simpa only [canon.eq_1, WitnessTree.childrenOf_mk] using hget₂.1
+                        have hg₁ : (((cs.map labelOf).toFinset).attach.toList.map
+                            (fun x => canon ((cs.find? (fun c => labelOf c = x.1)).getD
+                              (WitnessTree.mk x.1 []))))[i'] = c' := by
+                          rw [canon.eq_1, WitnessTree.childrenOf_mk] at hget₁
+                          exact hget₁.2
+                        have hg₂ : (((cs.map labelOf).toFinset).attach.toList.map
+                            (fun x => canon ((cs.find? (fun c => labelOf c = x.1)).getD
+                              (WitnessTree.mk x.1 []))))[j'] = d' := by
+                          rw [canon.eq_1, WitnessTree.childrenOf_mk] at hget₂
+                          exact hget₂.2
+                        have hccs : ((((cs.map labelOf).toFinset).attach.toList.map
+                            (fun x => canon ((cs.find? (fun c => labelOf c = x.1)).getD
+                              (WitnessTree.mk x.1 [])))))[i']'hb₁ =
+                            ((((cs.map labelOf).toFinset).attach.toList.map
+                            (fun x => canon ((cs.find? (fun c => labelOf c = x.1)).getD
+                              (WitnessTree.mk x.1 [])))))[j']'hb₂ := by
+                          simpa only [hg₁, hg₂] using hcd
+                        exact (List.Nodup.getElem_inj_iff hnodup
+                          (i := i') (hi := hb₁) (j := j') (hj := hb₂)).mp hccs
+                      have hrec : (canonLiftCert (hproper c₁ hspec₁.1)
+                          (cast (congrArg (fun x => ValidPath x p') hspec₁.2) hvp)).1 =
+                          (canonLiftCert (hproper c₂ hspec₂.1)
+                            (cast (congrArg (fun x => ValidPath x q') hspec₂.2) hvq)).1 :=
+                        (List.cons.inj h).2
+                      have hrec' : (canonLiftCert (hproper c₁ hspec₁.1)
+                          (cast (congrArg (fun x => ValidPath x p') hspec₁.2) hvp)).1 =
+                          (canonLiftCert (hproper c₁ hspec₁.1)
+                            (cast (congrArg (fun x => ValidPath x q') (congrArg canon hc12.symm))
+                              (cast (congrArg (fun x => ValidPath x q') hspec₂.2) hvq))).1 := by
+                        have hc := canonLift_cert_cast hc12.symm (hproper c₂ hspec₂.1)
+                          (hproper c₁ hspec₁.1)
+                          (cast (congrArg (fun x => ValidPath x q') hspec₂.2) hvq)
+                        calc
+                          (canonLiftCert (hproper c₁ hspec₁.1)
+                            (cast (congrArg (fun x => ValidPath x p') hspec₁.2) hvp)).1 =
+                              (canonLiftCert (hproper c₂ hspec₂.1)
+                                (cast (congrArg (fun x => ValidPath x q') hspec₂.2)
+                                  hvq)).1 := hrec
+                          _ = (canonLiftCert (hproper c₁ hspec₁.1)
+                            (cast (congrArg (fun x => ValidPath x q') (congrArg canon hc12.symm))
+                              (cast (congrArg (fun x => ValidPath x q') hspec₂.2)
+                                hvq))).1 := hc.symm
+                      have hpq' : p' = q' := ih (hproper c₁ hspec₁.1)
+                        (cast (congrArg (fun x => ValidPath x p') hspec₁.2) hvp)
+                        (cast (congrArg (fun x => ValidPath x q') (congrArg canon hc12.symm))
+                          (cast (congrArg (fun x => ValidPath x q') hspec₂.2) hvq))
+                        hrec'
+                      rw [hij', hpq']
+
+omit [Fintype κ] [Inhabited ι] [Fintype ι] in
+/-- The tree profile is invariant under the canonical form on proper trees
+(WitnessTree.rec + `canonChildren_perm` + `List.Perm.sum_eq`). -/
+lemma treeProfile_canon {τ : WitnessTree ι} (hprop : Proper τ) (j : κ) (d : ℕ) :
+    treeProfile vbl (canon τ) j d = treeProfile vbl τ j d := by
+  refine WitnessTree.rec
+      (motive_1 := fun τ => Proper τ → ∀ j d,
+        treeProfile vbl (canon τ) j d = treeProfile vbl τ j d)
+      (motive_2 := fun cs => ∀ c ∈ cs, Proper c → ∀ j d,
+        treeProfile vbl (canon c) j d = treeProfile vbl c j d)
+      ?_ ?_ ?_ τ hprop j d
+  · intro a cs ih hprop j d
+    have hnodup : (cs.map labelOf).Nodup := ((WitnessTree.proper_mk a cs).mp hprop).1
+    have hproper : ∀ c ∈ cs, Proper c := ((WitnessTree.proper_mk a cs).mp hprop).2
+    have hperm := canonChildren_perm hnodup
+    cases d with
+    | zero =>
+        have hsum :
+            ((((cs.map labelOf).toFinset).attach.toList.map
+              (fun x => canon ((cs.find? (fun c => labelOf c = x.1)).getD
+                (WitnessTree.mk x.1 [])))).map (fun c => treeProfile vbl c j 0)).sum =
+              (cs.map (fun c => treeProfile vbl c j 0)).sum := by
+          have hmap :
+              ((((cs.map labelOf).toFinset).attach.toList.map
+                (fun x => canon ((cs.find? (fun c => labelOf c = x.1)).getD
+                  (WitnessTree.mk x.1 [])))).map (fun c => treeProfile vbl c j 0)) =
+              ((((cs.map labelOf).toFinset).attach.toList.map
+                (fun x => (cs.find? (fun c => labelOf c = x.1)).getD
+                  (WitnessTree.mk x.1 []))).map (fun c => treeProfile vbl c j 0)) := by
+            rw [List.map_map, List.map_map]
+            refine List.map_congr_left ?_
+            intro x hx
+            have hs := canonChild_spec x.2
+            exact ih ((cs.find? (fun c => labelOf c = x.1)).getD (WitnessTree.mk x.1 [])) hs.1
+              (hproper ((cs.find? (fun c => labelOf c = x.1)).getD (WitnessTree.mk x.1 [])) hs.1)
+              j 0
+          rw [hmap]
+          exact List.Perm.sum_eq (List.Perm.map (fun c => treeProfile vbl c j 0) hperm)
+        rw [canon.eq_1]
+        simp only [treeProfile]
+        rw [hsum]
+    | succ d =>
+        have hsum :
+            ((((cs.map labelOf).toFinset).attach.toList.map
+              (fun x => canon ((cs.find? (fun c => labelOf c = x.1)).getD
+                (WitnessTree.mk x.1 [])))).map (fun c => treeProfile vbl c j d)).sum =
+              (cs.map (fun c => treeProfile vbl c j d)).sum := by
+          have hmap :
+              ((((cs.map labelOf).toFinset).attach.toList.map
+                (fun x => canon ((cs.find? (fun c => labelOf c = x.1)).getD
+                  (WitnessTree.mk x.1 [])))).map (fun c => treeProfile vbl c j d)) =
+              ((((cs.map labelOf).toFinset).attach.toList.map
+                (fun x => (cs.find? (fun c => labelOf c = x.1)).getD
+                  (WitnessTree.mk x.1 []))).map (fun c => treeProfile vbl c j d)) := by
+            rw [List.map_map, List.map_map]
+            refine List.map_congr_left ?_
+            intro x hx
+            have hs := canonChild_spec x.2
+            exact ih ((cs.find? (fun c => labelOf c = x.1)).getD (WitnessTree.mk x.1 [])) hs.1
+              (hproper ((cs.find? (fun c => labelOf c = x.1)).getD (WitnessTree.mk x.1 [])) hs.1)
+              j d
+          rw [hmap]
+          exact List.Perm.sum_eq (List.Perm.map (fun c => treeProfile vbl c j d) hperm)
+        rw [canon.eq_1]
+        simp only [treeProfile]
+        rw [hsum]
+  · intro c hc
+    cases hc
+  · intro c cs ihc ihcs c' hc'
+    rw [List.mem_cons] at hc'
+    rcases hc' with rfl | hc'
+    · exact ihc
+    · exact ihcs c' hc'
+
+omit [Inhabited ι] [Fintype ι] in
+/-- For a nodup-label child `c`, its canonical image is among the canonical children. -/
+private lemma mem_ccs_of_mem {cs : List (WitnessTree ι)} (hnodup : (cs.map labelOf).Nodup)
+    {c : WitnessTree ι} (hc : c ∈ cs) :
+    canon c ∈ (canonChildrenList cs).map canon := by
+  rw [List.mem_map]
+  refine ⟨(cs.find? (fun c' => labelOf c' = labelOf c)).getD (WitnessTree.mk (labelOf c) []),
+    ?_, ?_⟩
+  · change (cs.find? (fun c' => labelOf c' = labelOf c)).getD
+        (WitnessTree.mk (labelOf c) []) ∈
+      ((cs.map labelOf).toFinset).attach.toList.map
+        (fun x => (cs.find? (fun c' => labelOf c' = x.1)).getD (WitnessTree.mk x.1 []))
+    rw [List.mem_map]
+    refine ⟨(⟨labelOf c, (List.mem_toFinset.mpr (List.mem_map_of_mem hc) :
+        labelOf c ∈ (cs.map labelOf).toFinset)⟩ :
+        {y // y ∈ (cs.map labelOf).toFinset}), ?_, ?_⟩
+    · exact Finset.mem_toList.mpr (Finset.mem_attach ((cs.map labelOf).toFinset)
+        ⟨labelOf c, List.mem_toFinset.mpr (List.mem_map_of_mem hc)⟩)
+    · rfl
+  · have hsel : (cs.find? (fun c' => labelOf c' = labelOf c)).getD
+      (WitnessTree.mk (labelOf c) []) = c := by
+      have hs := canonChild_spec (B := labelOf c) (List.mem_toFinset.mpr (List.mem_map_of_mem hc))
+      exact eq_of_labelOf_eq_of_nodup hnodup
+        ((cs.find? (fun c' => labelOf c' = labelOf c)).getD
+          (WitnessTree.mk (labelOf c) [])) hs.1
+        c hc hs.2
+    simp [hsel]
+
+omit [∀ (j : κ), MeasurableSpace (Ω j)] [Fintype κ] [Inhabited ι] [Fintype ι] in
+/-- The `checkAux` of the canonical form matches that of the original, node by node
+(the whole-tree profile is invariant by `treeProfile_canon`; the child set is the
+permutation correspondence). -/
+private lemma checkAux_canon {τ : WitnessTree ι} (hprop : Proper τ) (hN : size τ ≤ N)
+    (hNc : size (canon τ) ≤ N) (d : ℕ) (ω : ΩN N Ω) :
+    checkAux vbl A hdet (canon τ) hNc (canon τ) d ω ↔ checkAux vbl A hdet τ hN τ d ω := by
+  refine WitnessTree.rec
+      (motive_1 := fun τ' => Proper τ' → ∀ d,
+        checkAux vbl A hdet (canon τ) hNc (canon τ') d ω ↔
+          checkAux vbl A hdet τ hN τ' d ω)
+      (motive_2 := fun cs => ∀ c ∈ cs, Proper c → ∀ d,
+        checkAux vbl A hdet (canon τ) hNc (canon c) d ω ↔
+          checkAux vbl A hdet τ hN c d ω)
+      ?_ ?_ ?_ τ hprop d
+  · intro a cs ih hpropnode d
+    have hnodup : (cs.map labelOf).Nodup := ((WitnessTree.proper_mk a cs).mp hpropnode).1
+    have hproper : ∀ c ∈ cs, Proper c := ((WitnessTree.proper_mk a cs).mp hpropnode).2
+    rw [canon.eq_1]
+    simp only [checkAux]
+    constructor
+    · rintro ⟨hcond, hchildren⟩
+      constructor
+      · exact Eq.mp (congrArg (fun f => Classical.choose (hdet a) f) (by
+          funext j
+          congr 1
+          apply Sigma.ext
+          · rfl
+          · exact heq_of_eq (Fin.ext (treeProfile_canon vbl hprop j (d + 1))))) hcond
+      · intro c hc
+        have hmem : canon c ∈ (canonChildrenList cs).map canon := mem_ccs_of_mem hnodup hc
+        have hmem' : canon c ∈ (((cs.map labelOf).toFinset).attach.toList.map
+            (fun x => canon ((cs.find? (fun c => labelOf c = x.1)).getD
+              (WitnessTree.mk x.1 [])))) := by
+          simpa [← canonChildren_eq_map_canon] using hmem
+        have hcc := hchildren (canon c) hmem'
+        exact (ih c hc (hproper c hc) (d + 1)).mp hcc
+    · rintro ⟨hcond, hchildren⟩
+      constructor
+      · exact Eq.mpr (congrArg (fun f => Classical.choose (hdet a) f) (by
+          funext j
+          congr 1
+          apply Sigma.ext
+          · rfl
+          · exact heq_of_eq (Fin.ext (treeProfile_canon vbl hprop j (d + 1))))) hcond
+      · intro c' hc'
+        have hc'' : c' ∈ (canonChildrenList cs).map canon := by
+          simpa [canonChildren_eq_map_canon] using hc'
+        rcases canonChild_pack hc'' with ⟨c, hc, hcc'⟩
+        have hcch := hchildren c hc
+        have hih := (ih c hc (hproper c hc) (d + 1)).mpr hcch
+        simpa [hcc'] using hih
+  · intro c hc
+    cases hc
+  · intro c cs ihc ihcs c' hc'
+    rw [List.mem_cons] at hc'
+    rcases hc' with rfl | hc'
+    · exact ihc
+    · exact ihcs c' hc'
+
+omit [(j : κ) → MeasurableSpace (Ω j)] [Fintype κ] [Inhabited ι] [Fintype ι] in
+/-- The τ-check is invariant under the canonical form: `check` on `canon τ` (at the
+canon size certificate) iff `check` on `τ` (at the original size certificate).
+Proof shape: unfold both sides via `checkSet_eq_vertices`; private label- and
+length-preserving path-correspondence lemmas between `ValidPath (canon τ)` and
+`ValidPath τ` (through the child permutation — same-path validity is FALSE in
+general) + `treeProfile_canon`. -/
+lemma check_canon {τ : WitnessTree ι} (hprop : Proper τ) (hN : size τ ≤ N)
+    (hNc : size (canon τ) ≤ N) (ω : ΩN N Ω) :
+    check vbl A hdet hNc ω ↔ check vbl A hdet hN ω := by
+  unfold check
+  exact checkAux_canon vbl A hdet hprop hN hNc 0 ω
+
+omit [Inhabited ι] [Fintype ι] in
+/-- Canon preserves properness (`Proper` is the label-Nodup condition, and the
+canonical children reorder — possibly dropping duplicate-label children — while
+keeping the label-Nodup). -/
+private lemma proper_canon {τ : WitnessTree ι} (hprop : Proper τ) : Proper (canon τ) := by
+  refine WitnessTree.rec
+      (motive_1 := fun τ => Proper τ → Proper (canon τ))
+      (motive_2 := fun cs => ∀ c ∈ cs, Proper c → Proper (canon c))
+      ?_ ?_ ?_ τ hprop
+  · intro a cs ih hprop
+    rw [canon.eq_1]
+    rw [WitnessTree.proper_mk]
+    constructor
+    · have hlabels :
+        ((((cs.map labelOf).toFinset).attach.toList.map
+          (fun x => canon ((cs.find? (fun c => labelOf c = x.1)).getD
+            (WitnessTree.mk x.1 [])))).map labelOf).Nodup := by
+        have hlabels' : (((canonChildrenList cs).map canon).map labelOf).Nodup := by
+          rw [List.map_map]
+          have hcongr : (canonChildrenList cs).map (fun c => labelOf (canon c)) =
+              (canonChildrenList cs).map (fun c => labelOf c) := by
+            refine List.map_congr_left ?_
+            intro c hc
+            rw [labelOf_canon]
+          change ((canonChildrenList cs).map (fun c => labelOf (canon c))).Nodup
+          rw [hcongr]
+          have hbase : (canonChildrenList cs).map labelOf =
+              ((cs.map labelOf).toFinset).attach.toList.map (fun x => x.1) := by
+            rw [canonChildrenList]
+            rw [List.map_map]
+            refine List.map_congr_left ?_
+            intro x hx
+            exact (canonChild_spec x.2).2
+          rw [hbase]
+          exact List.Nodup.map Subtype.coe_injective
+            (Finset.nodup_toList ((cs.map labelOf).toFinset).attach)
+        simpa only [canonChildren_eq_map_canon] using hlabels'
+      exact hlabels
+    · intro c' hc'
+      have hc'' : c' ∈ (canonChildrenList cs).map canon := by
+        simpa [canonChildren_eq_map_canon] using hc'
+      rcases canonChild_pack hc'' with ⟨c, hc, hcc'⟩
+      have hpc : Proper c := ((WitnessTree.proper_mk a cs).mp hprop).2 c hc
+      have hih := ih c hc hpc
+      rwa [hcc']
+  · intro c hc
+    cases hc
+  · intro c cs ihc ihcs c' hc'
+    rw [List.mem_cons] at hc'
+    rcases hc' with rfl | hc'
+    · exact ihc
+    · exact ihcs c' hc'
+
+omit [DecidableEq κ] [Fintype κ] [Inhabited ι] [Fintype ι] in
+/-- `IsGood` is invariant under the canonical form (the HEAVY piece: private
+`proper_canon` for the properness conjunct + the same path correspondence as
+`check_canon` with injectivity for the `p ≠ q` transport — for two valid paths in
+`canon τ`, lift them to distinct valid paths in `τ` with the same labels and depths,
+and apply `IsGood vbl τ`). -/
+lemma isGood_canon {τ : WitnessTree ι} (hgood : IsGood vbl τ) : IsGood vbl (canon τ) := by
+  refine ⟨proper_canon hgood.1, ?_⟩
+  intro p q hp hq hne hd
+  have hdisj : Disjoint (vbl (labelAt (canonLiftCert hgood.1 hp).2))
+      (vbl (labelAt (canonLiftCert hgood.1 hq).2)) := by
+    refine hgood.2 (canonLiftCert hgood.1 hp).1 (canonLiftCert hgood.1 hq).1
+      (canonLiftCert hgood.1 hp).2 (canonLiftCert hgood.1 hq).2 ?_ ?_
+    · intro hpq
+      have hpq' : p = q := canonLift_injective hgood.1 hp hq hpq
+      exact hne hpq'
+    · simpa [WitnessTree.depth, length_canonLift hgood.1 hp, length_canonLift hgood.1 hq] using hd
+  rwa [← labelAt_canonLift hgood.1 hp, ← labelAt_canonLift hgood.1 hq]
+
+omit [DecidableEq ι] [Inhabited ι] [Fintype ι] in
+/-- The multiset of a `flatMap` of labels equals the sum of the per-child label
+multisets. -/
+private lemma coe_flatMap_labels {f : WitnessTree ι → List ι} {l : List (WitnessTree ι)} :
+    (↑(l.flatMap f) : Multiset ι) = (l.map (fun c => (↑(f c) : Multiset ι))).sum := by
+  induction l with
+  | nil => simp
+  | cons c l ih =>
+      unfold List.flatMap
+      unfold List.flatMap at ih
+      simp only [List.flatten_cons, List.map_cons, List.sum_cons]
+      rw [← Multiset.coe_add, ih]
+
+omit [Inhabited ι] [Fintype ι] in
+/-- The label multiset of the canonical form equals that of the original on proper
+trees (through `canonChildren_perm` — a Perm of the children preserves the
+flatMap-labels multiset; `Proper` supplies the Nodup input). -/
+private lemma labels_canon {τ : WitnessTree ι} (hprop : Proper τ) :
+    (labels (canon τ) : Multiset ι) = labels τ := by
+  refine WitnessTree.rec
+      (motive_1 := fun τ => Proper τ → (labels (canon τ) : Multiset ι) = labels τ)
+      (motive_2 := fun cs => ∀ c ∈ cs, Proper c → (labels (canon c) : Multiset ι) = labels c)
+      ?_ ?_ ?_ τ hprop
+  · intro a cs ih hprop
+    have hnodup : (cs.map labelOf).Nodup := ((WitnessTree.proper_mk a cs).mp hprop).1
+    have hproper : ∀ c ∈ cs, Proper c := ((WitnessTree.proper_mk a cs).mp hprop).2
+    have hperm := canonChildren_perm hnodup
+    rw [canon.eq_1]
+    simp only [WitnessTree.labels]
+    have hflat :
+        ((↑((((cs.map labelOf).toFinset).attach.toList.map
+          (fun x => canon ((cs.find? (fun c => labelOf c = x.1)).getD
+            (WitnessTree.mk x.1 [])))).flatMap labels) : Multiset ι) =
+          (↑(cs.flatMap labels) : Multiset ι)) := by
+      rw [canonChildren_eq_map_canon]
+      rw [List.flatMap_map]
+      rw [coe_flatMap_labels (f := fun a => labels (canon a)),
+        coe_flatMap_labels (f := labels)]
+      have hcongr : (canonChildrenList cs).map (fun c => (↑(labels (canon c)) : Multiset ι)) =
+          (canonChildrenList cs).map (fun c => (↑(labels c) : Multiset ι)) := by
+        refine List.map_congr_left ?_
+        intro c hc
+        rw [canonChildrenList] at hc
+        rw [List.mem_map] at hc
+        rcases hc with ⟨x, hx, rfl⟩
+        have hs := canonChild_spec x.2
+        exact ih ((cs.find? (fun c => labelOf c = x.1)).getD (WitnessTree.mk x.1 [])) hs.1
+          (hproper ((cs.find? (fun c => labelOf c = x.1)).getD (WitnessTree.mk x.1 [])) hs.1)
+      rw [hcongr]
+      exact List.Perm.sum_eq (List.Perm.map (fun c => (↑(labels c) : Multiset ι)) hperm)
+    simpa using congrArg (Multiset.cons a) hflat
+  · intro c hc
+    cases hc
+  · intro c cs ihc ihcs c' hc'
+    rw [List.mem_cons] at hc'
+    rcases hc' with rfl | hc'
+    · exact ihc
+    · exact ihcs c' hc'
+
+/-! ## (B) `canon_T_injective` (replaces the FALSE `T_size_eq`) -/
+
+omit [Inhabited ι] [Fintype ι] in
+/-- Re-derivation of WitnessTree.lean's private `length_filter_range_succ_lt` (30.6 glue,
+file-scoped there). -/
+private lemma length_filter_range_succ_lt {Λ : ℕ → Option ι} {s : ℕ}
+    {a : ι} (hΛs : Λ s = some a) :
+    ((List.range s).filter (fun u => Λ u = some a)).length <
+      ((List.range (s + 1)).filter (fun u => Λ u = some a)).length := by
+  rw [List.range_succ, List.filter_append, List.length_append]
+  have hlen : (List.filter (fun u => Λ u = some a) [s]).length = 1 := by
+    rw [List.filter_cons_of_pos]
+    · simp
+    · simpa using hΛs
+  rw [hlen]
+  omega
+
+omit [Inhabited ι] [Fintype ι] in
+/-- Re-derivation of WitnessTree.lean's private `length_filter_range_mono` (30.6 glue,
+file-scoped there). -/
+private lemma length_filter_range_mono {Λ : ℕ → Option ι} {n m : ℕ}
+    {a : ι} (h : n ≤ m) :
+    ((List.range n).filter (fun u => Λ u = some a)).length ≤
+      ((List.range m).filter (fun u => Λ u = some a)).length := by
+  induction h with
+  | refl => rfl
+  | step h ih =>
+      exact le_trans ih (by
+        rw [List.range_succ, List.filter_append, List.length_append]
+        omega)
+
+omit [Inhabited ι] [Fintype ι] in
+/-- Re-derivation of WitnessTree.lean's private `length_filter_range_lt` (30.6 glue,
+file-scoped there): an `a`-occurrence at time `s` strictly grows the filtered
+prefix count between `s` and `t` for `s < t`. -/
+private lemma length_filter_range_lt {Λ : ℕ → Option ι} {s t : ℕ}
+    {a : ι} (hst : s < t) (hΛs : Λ s = some a) :
+    ((List.range s).filter (fun u => Λ u = some a)).length <
+      ((List.range t).filter (fun u => Λ u = some a)).length :=
+  lt_of_lt_of_le (length_filter_range_succ_lt hΛs)
+    (length_filter_range_mono (m := t) (Nat.succ_le_of_lt hst))
+
+omit [Fintype κ] [∀ (j : κ), MeasurableSpace (Ω j)] [Fintype ι] in
+/-- Canon-equality of two genuine occurring trees forces the times to be equal.
+Proof shape (prep (1), NO size arguments): canon-equality + `labelOf_canon` give
+`log t₁ = log t₂ = some a` (via `log_eq_some_iff_labelOf_T`); 30.6's
+`treeAt_count_label` counts the `a`-occurrences in the label multiset — the
+`a`-count of `T … t₂` strictly exceeds that of `T … t₁` (the occurrence at `t₁`,
+`length_filter_range_lt`), contradicting the multiset equality from canon-equality
+via `labels_canon` (properness from `(T_isGood …).1`). -/
+lemma canon_T_injective {ω : ΩN N Ω} {t₁ t₂ : ℕ} (ht₁ : t₁ < R vbl A pick hpick ω)
+    (ht₂ : t₂ < R vbl A pick hpick ω)
+    (h : canon (T vbl A pick hpick ω t₁) = canon (T vbl A pick hpick ω t₂)) :
+    t₁ = t₂ := by
+  have key {s t : ℕ} (hst : s < t) (hs : s < R vbl A pick hpick ω)
+      (ht : t < R vbl A pick hpick ω)
+      (hc : canon (T vbl A pick hpick ω s) = canon (T vbl A pick hpick ω t)) : False := by
+    have hnes : log vbl A pick hpick ω s ≠ none :=
+      (log_ne_none_iff_lt_R vbl A pick hpick ω).mpr hs
+    rcases Option.ne_none_iff_exists.mp hnes with ⟨a, hlogs⟩
+    have hroot_s : labelOf (T vbl A pick hpick ω s) = a :=
+      (log_eq_some_iff_labelOf_T vbl A pick hpick hs a).mp hlogs.symm
+    have hroot_t : labelOf (T vbl A pick hpick ω t) = a := by
+      calc
+        labelOf (T vbl A pick hpick ω t) = labelOf (canon (T vbl A pick hpick ω t)) :=
+            (labelOf_canon (T vbl A pick hpick ω t)).symm
+        _ = labelOf (canon (T vbl A pick hpick ω s)) := congrArg labelOf hc.symm
+        _ = labelOf (T vbl A pick hpick ω s) := labelOf_canon (T vbl A pick hpick ω s)
+        _ = a := hroot_s
+    have hlogt : log vbl A pick hpick ω t = some a :=
+      (log_eq_some_iff_labelOf_T vbl A pick hpick ht a).mpr hroot_t
+    have hprop_s : Proper (T vbl A pick hpick ω s) := (T_isGood vbl A pick hpick).1
+    have hprop_t : Proper (T vbl A pick hpick ω t) := (T_isGood vbl A pick hpick).1
+    have hle : (labels (T vbl A pick hpick ω s) : Multiset ι) =
+        labels (T vbl A pick hpick ω t) := by
+      calc
+        (labels (T vbl A pick hpick ω s) : Multiset ι) =
+            labels (canon (T vbl A pick hpick ω s)) := (labels_canon hprop_s).symm
+        _ = labels (canon (T vbl A pick hpick ω t)) :=
+            congrArg (fun τ : WitnessTree ι => (labels τ : Multiset ι)) hc
+        _ = labels (T vbl A pick hpick ω t) := labels_canon hprop_t
+    have hcs : (labels (T vbl A pick hpick ω s) : Multiset ι).count a =
+        ((List.range s).filter (fun u => log vbl A pick hpick ω u = some a)).length + 1 := by
+      simpa [T] using treeAt_count_label (vbl := vbl) hlogs.symm
+    have hct : (labels (T vbl A pick hpick ω t) : Multiset ι).count a =
+        ((List.range t).filter (fun u => log vbl A pick hpick ω u = some a)).length + 1 := by
+      simpa [T] using treeAt_count_label (vbl := vbl) hlogt
+    have hcount : ((List.range s).filter (fun u => log vbl A pick hpick ω u = some a)).length + 1 =
+        ((List.range t).filter (fun u => log vbl A pick hpick ω u = some a)).length + 1 := by
+      rw [← hcs, ← hct]
+      exact congrArg (fun m : Multiset ι => m.count a) hle
+    have hltlen := length_filter_range_lt hst hlogs.symm
+    omega
+  rcases Nat.lt_trichotomy t₁ t₂ with hlt | heq | hgt
+  · exact False.elim (key hlt ht₁ ht₂ h)
+  · exact heq
+  · exact False.elim (key hgt ht₂ ht₁ h.symm)
+
+omit [Fintype κ] [(j : κ) → MeasurableSpace (Ω j)] [Fintype ι] in
+/-- The fiber of `t ↦ canon (T ω t)` over a fixed `σ` has cardinal at most one
+(`Finset.card_le_one.mpr` + `canon_T_injective`). Feeds the pointwise
+`(card F_σ ω : ℝ≥0∞) ≤ E_σ.indicator 1 ω` step of the assembly chain. -/
+private lemma fiber_card_le_one {ω : ΩN N Ω} (σ : WitnessTree ι) :
+    ((Finset.range (R vbl A pick hpick ω)).filter
+      (fun t => canon (T vbl A pick hpick ω t) = σ)).card ≤ 1 := by
+  refine Finset.card_le_one.mpr ?_
+  intro a ha b hb
+  rw [Finset.mem_filter] at ha hb
+  exact canon_T_injective (vbl := vbl) (A := A) (pick := pick) (hpick := hpick)
+    (Finset.mem_range.mp ha.1) (Finset.mem_range.mp hb.1) (ha.2.trans hb.2.symm)
+
+/-! ## (A cont.) The canonical coupling and its uniform wrapper -/
+
+include hA hdet in
+omit [Fintype ι] in
+/-- The canonical coupling (prep (3)): the measure of the canonical occurrence
+`∃ t < R, canon (T ω t) = σ` is bounded by `treeProd A σ`, for `σ` fitting the
+table. Proof shape: `by_cases IsGood vbl σ` — good: the occurrence ⊆ the
+`check`-event of `σ` via `occurrence_implies_check` + `check_canon` +
+`check_probability`; non-good: the event is empty via `T_isGood` + `isGood_canon`. -/
+lemma coupling_canon {σ : WitnessTree ι} (hN : size σ ≤ N) :
+    μN N μ {ω | ∃ t < R vbl A pick hpick ω, canon (T vbl A pick hpick ω t) = σ} ≤
+      treeProd (μ := μ) A σ := by
+  by_cases hgood : IsGood vbl σ
+  · have hsub : {ω : ΩN N Ω | ∃ t < R vbl A pick hpick ω,
+        canon (T vbl A pick hpick ω t) = σ} ⊆
+        {ω : ΩN N Ω | check vbl A hdet hN ω} := by
+      intro ω hω
+      rcases hω with ⟨t, ht, hT⟩
+      have hNt : size (T vbl A pick hpick ω t) ≤ N :=
+        T_size_le_N (vbl := vbl) (A := A) (pick := pick) (hpick := hpick) ht
+      have hNc : size (canon (T vbl A pick hpick ω t)) ≤ N := by
+        simpa [size_canon ((T_isGood (vbl := vbl) (A := A)
+          (pick := pick) (hpick := hpick)).1)] using hNt
+      have hck : check vbl A hdet hNc ω :=
+        (check_canon (vbl := vbl) (A := A) (hdet := hdet)
+          (hprop := (T_isGood (vbl := vbl) (A := A) (pick := pick) (hpick := hpick)).1)
+          (hN := hNt) (hNc := hNc) ω).mpr
+          (occurrence_implies_check (vbl := vbl) (A := A) (hdet := hdet)
+            (pick := pick) (hpick := hpick) ht rfl hNt)
+      simpa [hT] using hck
+    calc
+      μN N μ {ω | ∃ t < R vbl A pick hpick ω, canon (T vbl A pick hpick ω t) = σ}
+          ≤ μN N μ {ω | check vbl A hdet hN ω} := measure_mono hsub
+      _ = treeProd (μ := μ) A σ := check_probability (vbl := vbl) (A := A) (hdet := hdet)
+        hA hgood hN
+  · have hempty : ({ω : ΩN N Ω | ∃ t < R vbl A pick hpick ω,
+        canon (T vbl A pick hpick ω t) = σ}) = ∅ := by
+      ext ω
+      constructor
+      · rintro ⟨t, ht, hT⟩
+        have hgood' : IsGood vbl σ := by
+          rw [← hT]
+          exact isGood_canon (vbl := vbl) (T_isGood (vbl := vbl) (A := A)
+            (pick := pick) (hpick := hpick))
+        exact (hgood hgood').elim
+      · intro h
+        exact h.elim
+    calc
+      μN N μ {ω | ∃ t < R vbl A pick hpick ω, canon (T vbl A pick hpick ω t) = σ}
+          = μN N μ (∅ : Set (ΩN N Ω)) := by rw [hempty]
+      _ = 0 := measure_empty
+      _ ≤ treeProd (μ := μ) A σ := by positivity
+
+include hA hdet in
+omit [Fintype ι] in
+/-- The uniform wrapper (prep (3)): `by_cases size σ ≤ N` inside — `coupling_canon`,
+or the empty event (`size σ = size (canon (T t)) = size (T t) ≤ N` via `T_size_le_N`
++ `size_canon` under `(T_isGood …).1`). This is the per-`σ` bound the assembly chain
+consumes for `σ ∈ gwFinsetHeight vbl i (N-1)`, where `hN` is NOT available. -/
+lemma occurrence_canon_le_treeProd (σ : WitnessTree ι) :
+    μN N μ {ω | ∃ t < R vbl A pick hpick ω, canon (T vbl A pick hpick ω t) = σ} ≤
+      treeProd (μ := μ) A σ := by
+  by_cases hN : size σ ≤ N
+  · exact coupling_canon (μ := μ) (vbl := vbl) (A := A) (hA := hA) (hdet := hdet)
+      (pick := pick) (hpick := hpick) hN
+  · have hempty : ({ω : ΩN N Ω | ∃ t < R vbl A pick hpick ω,
+        canon (T vbl A pick hpick ω t) = σ}) = ∅ := by
+      ext ω
+      constructor
+      · rintro ⟨t, ht, hT⟩
+        have hsize : size (canon (T vbl A pick hpick ω t)) ≤ N := by
+          calc
+            size (canon (T vbl A pick hpick ω t))
+                = size (T vbl A pick hpick ω t) :=
+                  size_canon ((T_isGood (vbl := vbl) (A := A) (pick := pick)
+                    (hpick := hpick)).1)
+            _ ≤ N := T_size_le_N (vbl := vbl) (A := A) (pick := pick) (hpick := hpick) ht
+        exact (hN (by simpa [hT] using hsize)).elim
+      · intro h
+        exact h.elim
+    calc
+      μN N μ {ω | ∃ t < R vbl A pick hpick ω, canon (T vbl A pick hpick ω t) = σ}
+          = μN N μ (∅ : Set (ΩN N Ω)) := by rw [hempty]
+      _ = 0 := measure_empty
+      _ ≤ treeProd (μ := μ) A σ := by positivity
+
+/-! ## (C) Private ℝ/ENNReal bridges -/
+
+omit [Inhabited ι] [Fintype κ] in
+/-- Prep correction (2): the no-division replacement for 50.1's unusable
+`gwWeight_telescope` (its `hx0 : ∀ j ∈ labels τ, j ≠ i → x j ≠ 0` is not derivable
+from the pinned block — `hx₀` allows `x j = 0` for `j ≠ i`).
+`x i * gwWeight vbl x τ = (1 - x i) * x'Prod vbl x τ` — WitnessTree.rec mirroring
+50.1's Steps A–C with the `field_simp` steps replaced by `ring` (a strict
+simplification); hypotheses hroot/hprop/hwit only. -/
+private lemma gwWeight_mul_x_eq (i : ι) {τ : WitnessTree ι} (hroot : labelOf τ = i)
+    (hprop : Proper τ) (hwit : IsWitnessTree vbl τ) :
+    x i * gwWeight vbl x τ = (1 - x i) * x'Prod vbl x τ := by
+  refine WitnessTree.rec
+    (motive_1 := fun τ => ∀ ⦃i⦄, labelOf τ = i → Proper τ →
+      IsWitnessTree vbl τ → x i * gwWeight vbl x τ = (1 - x i) * x'Prod vbl x τ)
+    (motive_2 := fun cs => ∀ c ∈ cs, ∀ ⦃i⦄, labelOf c = i → Proper c →
+      IsWitnessTree vbl c → x i * gwWeight vbl x c = (1 - x i) * x'Prod vbl x c)
+    (fun a cs ih => ?mk) (by intro c hc; cases hc) (fun c cs ihc ihcs => ?cons) τ
+    hroot hprop hwit
+  · intro i hroot hprop hwit
+    have hia : i = a := by simpa using hroot.symm
+    subst hia
+    rcases (proper_mk i cs).mp hprop with ⟨hcnodup, hcprop⟩
+    rcases (show (∀ c ∈ cs, labelOf c ∈ gammaPlus vbl i) ∧
+        ∀ c ∈ cs, IsWitnessTree vbl c by simpa [IsWitnessTree] using hwit) with
+      ⟨hcwit, hcwit'⟩
+    have ihc : ∀ c ∈ cs, x (labelOf c) * gwWeight vbl x c =
+        (1 - x (labelOf c)) * x'Prod vbl x c :=
+      fun c hc => ih c hc rfl (hcprop c hc) (hcwit' c hc)
+    let rej : ℝ := ((gammaPlus vbl i).filter (fun j => j ∉ cs.map labelOf)).prod
+      (fun j => 1 - x j)
+    -- Step A: the child products cancel: `∏_c x[c'] · ∏_c gwWeight c =
+    -- ∏_c (1 - x[c']) · ∏_c x'Prod c` (the telescope's hA, no division).
+    have hA : (cs.map (fun c => x (labelOf c))).prod *
+        (cs.map (gwWeight vbl x)).prod =
+        (cs.map (fun c => 1 - x (labelOf c))).prod *
+          (cs.map (x'Prod vbl x)).prod := by
+      rw [← List.prod_map_mul, ← List.prod_map_mul]
+      refine congrArg List.prod (List.map_congr_left ?_)
+      intro c hc
+      exact ihc c hc
+    -- Step B: `∏_c (1 - x[c']) · rej = (1 - x i) · ∏_{j ∈ Γ(i)} (1 - x j)` (as in 50.1).
+    have hB : (cs.map (fun c => 1 - x (labelOf c))).prod * rej =
+        (1 - x i) * ∏ j ∈ (overlapGraph vbl).neighborFinset i, (1 - x j) := by
+      have hprodC : (cs.map (fun c => 1 - x (labelOf c))).prod =
+          ∏ j ∈ (cs.map labelOf).toFinset, (1 - x j) := by
+        calc
+          (cs.map (fun c => 1 - x (labelOf c))).prod
+              = (cs.map (fun c => (fun j => 1 - x j) (labelOf c))).prod := by
+                refine congrArg List.prod (List.map_congr_left ?_)
+                intro c _hc
+                rfl
+          _ = ((cs.map labelOf).map (fun j => 1 - x j)).prod := by
+            rw [List.map_map]
+            rfl
+          _ = ∏ j ∈ (cs.map labelOf).toFinset, (1 - x j) :=
+            (List.prod_toFinset (fun j => 1 - x j) hcnodup).symm
+      have hs : (gammaPlus vbl i).filter (fun j => j ∈ cs.map labelOf) =
+          (cs.map labelOf).toFinset := by
+        ext j
+        constructor
+        · intro hj
+          exact List.mem_toFinset.mpr (Finset.mem_filter.mp hj).2
+        · intro hj
+          refine Finset.mem_filter.mpr ⟨?_, List.mem_toFinset.mp hj⟩
+          rcases List.mem_map.mp (List.mem_toFinset.mp hj) with ⟨c, hc, rfl⟩
+          exact hcwit c hc
+      have hsplit : (∏ j ∈ (cs.map labelOf).toFinset, (1 - x j)) * rej =
+          ∏ j ∈ gammaPlus vbl i, (1 - x j) := by
+        rw [← hs]
+        rw [← Finset.prod_filter_mul_prod_filter_not (gammaPlus vbl i)
+          (fun j => j ∈ cs.map labelOf) (fun j => 1 - x j)]
+      have hgamma : ∏ j ∈ gammaPlus vbl i, (1 - x j) =
+          (1 - x i) * ∏ j ∈ (overlapGraph vbl).neighborFinset i, (1 - x j) := by
+        unfold gammaPlus
+        rw [Finset.prod_insert]
+        intro h
+        exact ((mem_overlap_neighborFinset vbl).mp h).1 rfl
+      calc
+        (cs.map (fun c => 1 - x (labelOf c))).prod * rej
+            = (∏ j ∈ (cs.map labelOf).toFinset, (1 - x j)) * rej := by rw [hprodC]
+        _ = ∏ j ∈ gammaPlus vbl i, (1 - x j) := hsplit
+        _ = (1 - x i) * ∏ j ∈ (overlapGraph vbl).neighborFinset i, (1 - x j) := hgamma
+    calc
+      x i * gwWeight vbl x (mk i cs)
+          = x i * ((cs.map (fun c => x (labelOf c))).prod * rej *
+              (cs.map (gwWeight vbl x)).prod) := by rw [gwWeight]
+      _ = x i * ((cs.map (fun c => 1 - x (labelOf c))).prod * rej *
+              (cs.map (x'Prod vbl x)).prod) := by
+        rw [show (cs.map (fun c => x (labelOf c))).prod * rej *
+            (cs.map (gwWeight vbl x)).prod =
+            (cs.map (fun c => x (labelOf c))).prod *
+              (cs.map (gwWeight vbl x)).prod * rej by ring]
+        rw [hA]
+        ring
+      _ = x i * (((1 - x i) * ∏ j ∈ (overlapGraph vbl).neighborFinset i, (1 - x j)) *
+              (cs.map (x'Prod vbl x)).prod) := by
+        rw [hB]
+      _ = (1 - x i) * x'Prod vbl x (mk i cs) := by
+        unfold x'Prod x'
+        ring
+  · intro c' hc'
+    rcases List.mem_cons.mp hc' with rfl | hc'
+    · exact ihc
+    · exact ihcs c' hc'
+
+include hx₁ in
+omit [Inhabited ι] [Fintype κ] in
+/-- The divided form, dividing ONLY by `1 - x i ≠ 0` (from `hx₁`) — never by `x i`.
+From `gwWeight_mul_x_eq` by `field_simp`/`nlinarith` on the ℝ side. -/
+private lemma x'Prod_eq_div_mul_gwWeight (i : ι) {σ : WitnessTree ι} (hroot : labelOf σ = i)
+    (hprop : Proper σ) (hwit : IsWitnessTree vbl σ) :
+    x'Prod vbl x σ = (x i / (1 - x i)) * gwWeight vbl x σ := by
+  have hneq : 1 - x i ≠ 0 := by nlinarith [hx₁ i]
+  have h := gwWeight_mul_x_eq (vbl := vbl) (x := x) i hroot hprop hwit
+  field_simp [hneq]
+  simpa [mul_comm] using h.symm
+
+include hx₀ hx₁ in
+omit [Inhabited ι] [Fintype κ] in
+/-- The LLL multiplier is nonnegative: `x i ≥ 0` (hx₀) times `∏ (1 - x j)` with
+`1 - x j ≥ 0` from `x j ≤ 1` (hx₁). Needed for `ENNReal.ofReal_mul` in the chain. -/
+private lemma x'_nonneg (i : ι) : 0 ≤ x' vbl x i := by
+  unfold x'
+  apply mul_nonneg (hx₀ i)
+  refine Finset.prod_nonneg ?_
+  intro j hj
+  exact sub_nonneg.mpr (le_of_lt (hx₁ j))
+
+omit [Inhabited ι] [Fintype κ] in
+/-- The structural `x'`-fold is nonnegative pointwise (WitnessTree.rec + `mul_nonneg` +
+`List.prod_nonneg`), given `x'` is nonnegative on every label. -/
+private lemma x'Prod_nonneg (hx'0 : ∀ i, 0 ≤ x' vbl x i) (τ : WitnessTree ι) :
+    0 ≤ x'Prod vbl x τ := by
+  refine WitnessTree.rec (motive_1 := fun τ => 0 ≤ x'Prod vbl x τ)
+    (motive_2 := fun cs => ∀ c ∈ cs, 0 ≤ x'Prod vbl x c)
+    (fun a cs ih => ?_) (by intro c hc; cases hc) (fun c cs ihc ihcs c' hc' => ?_) τ
+  · rw [x'Prod]
+    exact mul_nonneg (hx'0 a) (List.prod_nonneg (by
+      intro c hc
+      rcases List.mem_map.mp hc with ⟨c', hc', rfl⟩
+      exact ih c' hc'))
+  · rw [List.mem_cons] at hc'
+    rcases hc' with rfl | hc'
+    · exact ihc
+    · exact ihcs c' hc'
+
+/-- `ENNReal.ofReal` commutes with a List product of nonnegative reals. -/
+private lemma ofReal_list_prod_eq {α : Type*} (f : α → ℝ) {l : List α}
+    (h : ∀ a ∈ l, 0 ≤ f a) :
+    (l.map (ENNReal.ofReal ∘ f)).prod = ENNReal.ofReal ((l.map f).prod) := by
+  induction l with
+  | nil => simp
+  | cons a l ih =>
+      simp only [List.map_cons, List.prod_cons, Function.comp_apply]
+      rw [ENNReal.ofReal_mul (h a (by simp)), ih (fun b hb => h b (by simp [hb]))]
+
+include hLLL in
+omit [Inhabited ι] [∀ (j : κ), IsProbabilityMeasure (μ j)] in
+/-- The per-`σ` bridge from the structural product to `ofReal (x'Prod σ)`: the
+hLLL per-node step `μπ μ (A a) ≤ ENNReal.ofReal (x' vbl x a)` (definitional after
+`unfold x'`) composed by `mul_le_mul'` + `ENNReal.ofReal_mul` (needs `x'_nonneg`)
+down the tree (WitnessTree.rec + `List.prod_le_prod'`/`List.prod_map`). -/
+private lemma treeProd_le_ofReal_x'Prod (hx'0 : ∀ i, 0 ≤ x' vbl x i) (σ : WitnessTree ι) :
+    treeProd (μ := μ) A σ ≤ ENNReal.ofReal (x'Prod vbl x σ) := by
+  refine WitnessTree.rec
+      (motive_1 := fun τ => treeProd (μ := μ) A τ ≤ ENNReal.ofReal (x'Prod vbl x τ))
+      (motive_2 := fun cs => ∀ c ∈ cs,
+        treeProd (μ := μ) A c ≤ ENNReal.ofReal (x'Prod vbl x c))
+      (fun a cs ih => ?_) (by intro c hc; cases hc) (fun c cs ihc ihcs c' hc' => ?_) σ
+  · have hroot : μπ μ (A a) ≤ ENNReal.ofReal (x' vbl x a) := by
+      simpa [x'] using hLLL a
+    have hchild : (cs.map (fun c => treeProd (μ := μ) A c)).prod ≤
+        (cs.map (fun c => ENNReal.ofReal (x'Prod vbl x c))).prod := by
+      induction cs with
+      | nil => simp
+      | cons c cs ihcs =>
+          simp only [List.map_cons, List.prod_cons]
+          exact mul_le_mul (ih c (by simp)) (ihcs (fun c' hc' => ih c' (by simp [hc'])))
+            zero_le zero_le
+    have hofReal : (cs.map (fun c => ENNReal.ofReal (x'Prod vbl x c))).prod =
+        ENNReal.ofReal ((cs.map (x'Prod vbl x)).prod) := by
+      refine ofReal_list_prod_eq (f := x'Prod vbl x) ?_
+      intro c hc
+      exact x'Prod_nonneg (vbl := vbl) (x := x) hx'0 c
+    calc
+      treeProd (μ := μ) A (mk a cs)
+          = μπ μ (A a) * (cs.map (fun c => treeProd (μ := μ) A c)).prod := by rw [treeProd]
+      _ ≤ ENNReal.ofReal (x' vbl x a) *
+            (cs.map (fun c => ENNReal.ofReal (x'Prod vbl x c))).prod :=
+          mul_le_mul hroot hchild zero_le zero_le
+      _ = ENNReal.ofReal (x' vbl x a * (cs.map (x'Prod vbl x)).prod) := by
+        rw [ENNReal.ofReal_mul (hx'0 a), hofReal]
+      _ = ENNReal.ofReal (x'Prod vbl x (mk a cs)) := by rw [x'Prod]
+  · rw [List.mem_cons] at hc'
+    rcases hc' with rfl | hc'
+    · exact ihc
+    · exact ihcs c' hc'
+
+/-! ## (E) The headline -/
+
+/-- **THE MAIN THEOREM** (survey B F23, notes §15–18 Thm 5.1 = arXiv:0903.0544
+Thm 1.2): the expected number of resamplings of event `i` in the first `N` steps of
+the Moser–Tardos algorithm is at most `x i / (1 - x i)`, under the LLL condition
+`μπ μ (A i) ≤ ofReal (x' vbl x i)`. The bound is uniform over the choice rule `pick`
+(free by parametricity). All arithmetic on the right is ℝ inside `ENNReal.ofReal` —
+no ENNReal division occurs anywhere. -/
+theorem moserTardos_bound {N : ℕ} (Ω : κ → Type v) [∀ j, MeasurableSpace (Ω j)]
+    (μ : ∀ j, Measure (Ω j)) [∀ j, IsProbabilityMeasure (μ j)]
+    (vbl : ι → Finset κ) (A : ι → Set (Π j, Ω j)) (hA : ∀ i, MeasurableSet (A i))
+    (hdet : ∀ i, DeterminedBy (A i) (vbl i))
+    (x : ι → ℝ) (hx₀ : ∀ i, 0 ≤ x i) (hx₁ : ∀ i, x i < 1)
+    (hLLL : ∀ i, μπ μ (A i) ≤ ENNReal.ofReal
+      (x i * ∏ j ∈ (overlapGraph vbl).neighborFinset i, (1 - x j)))
+    (pick : {S : Set ι // S.Nonempty} → ι) (hpick : ∀ S, pick S ∈ S.1)
+    (i : ι) :
+    ∫⁻ ω : ΩN N Ω, (countLog (log vbl A pick hpick) ω i : ℝ≥0∞) ∂ μN N μ
+      ≤ ENNReal.ofReal (x i / (1 - x i)) := by
+  classical
+  let s : Finset (WitnessTree ι) := gwFinsetHeight vbl i (N - 1)
+  let F (σ : WitnessTree ι) (ω : ΩN N Ω) : ℝ≥0∞ :=
+    (((Finset.range (R vbl A pick hpick ω)).filter
+      (fun t => canon (T vbl A pick hpick ω t) = σ)).card : ℝ≥0∞)
+  let E (σ : WitnessTree ι) : Set (ΩN N Ω) :=
+    {ω | ∃ t < R vbl A pick hpick ω, canon (T vbl A pick hpick ω t) = σ}
+  have hx'0 : ∀ j, 0 ≤ x' vbl x j :=
+    x'_nonneg (vbl := vbl) (x := x) (hx₀ := hx₀) (hx₁ := hx₁)
+  have hx1 : ∀ j, x j ≤ 1 := fun j => le_of_lt (hx₁ j)
+  have hdiv_nonneg : 0 ≤ x i / (1 - x i) :=
+    div_nonneg (hx₀ i) (sub_nonneg.mpr (le_of_lt (hx₁ i)))
+  have hgw_nonneg (σ : WitnessTree ι) : 0 ≤ gwWeight vbl x σ :=
+    gwWeight_nonneg vbl x hx₀ hx1 σ
+  calc
+    ∫⁻ ω : ΩN N Ω, (countLog (log vbl A pick hpick) ω i : ℝ≥0∞) ∂ μN N μ
+        = ∫⁻ ω : ΩN N Ω, (∑ σ ∈ s, F σ ω) ∂ μN N μ := by
+          apply lintegral_congr
+          intro ω
+          rw [countLog_eq_sum_card (vbl := vbl) (A := A) (pick := pick) (hpick := hpick)
+            (N := N) (ω := ω) (i := i)]
+          rw [Nat.cast_sum]
+    _ = ∑ σ ∈ s, ∫⁻ ω : ΩN N Ω, F σ ω ∂ μN N μ := by
+        rw [lintegral_finsetSum' s (f := F)]
+        intro σ hσ
+        simpa [F] using aemeasurable_card_fiber (vbl := vbl) (A := A) (hA := hA)
+          (pick := pick) (hpick := hpick) (N := N) (μ := μN N μ) σ
+    _ ≤ ∑ σ ∈ s, μN N μ (E σ) := by
+        apply Finset.sum_le_sum
+        intro σ hσ
+        calc
+          ∫⁻ ω : ΩN N Ω, F σ ω ∂ μN N μ
+              ≤ ∫⁻ ω : ΩN N Ω, (E σ).indicator (fun _ => (1 : ℝ≥0∞)) ω
+                  ∂ μN N μ := by
+                apply lintegral_mono
+                intro ω
+                by_cases hω : ω ∈ E σ
+                · rw [Set.indicator_of_mem hω]
+                  change (((Finset.range (R vbl A pick hpick ω)).filter
+                      (fun t => canon (T vbl A pick hpick ω t) = σ)).card : ℝ≥0∞) ≤
+                    (1 : ℝ≥0∞)
+                  have hcard : (((Finset.range (R vbl A pick hpick ω)).filter
+                      (fun t => canon (T vbl A pick hpick ω t) = σ)).card : ℕ) ≤ 1 :=
+                    fiber_card_le_one (vbl := vbl) (A := A) (pick := pick) (hpick := hpick)
+                      (N := N) σ
+                  exact_mod_cast hcard
+                · rw [Set.indicator_of_notMem hω]
+                  have hf : (Finset.range (R vbl A pick hpick ω)).filter
+                      (fun t => canon (T vbl A pick hpick ω t) = σ) = ∅ := by
+                    apply Finset.eq_empty_iff_forall_notMem.mpr
+                    intro t ht
+                    exact hω ⟨t, (Finset.mem_range.mp (Finset.mem_filter.mp ht).1),
+                      (Finset.mem_filter.mp ht).2⟩
+                  simp [F, hf]
+          _ = (1 : ℝ≥0∞) * μN N μ (E σ) := by
+              exact lintegral_indicator_const
+                (measurableSet_occ (vbl := vbl) (A := A) (pick := pick) (hpick := hpick)
+                  (hA := hA) (N := N) σ) (c := (1 : ℝ≥0∞))
+          _ = μN N μ (E σ) := by simp
+    _ ≤ ∑ σ ∈ s, treeProd (μ := μ) A σ := by
+        apply Finset.sum_le_sum
+        intro σ hσ
+        simpa [E] using occurrence_canon_le_treeProd (μ := μ) (vbl := vbl) (A := A)
+          (hA := hA) (hdet := hdet) (pick := pick) (hpick := hpick) (N := N) σ
+    _ ≤ ∑ σ ∈ s, ENNReal.ofReal (x'Prod vbl x σ) := by
+        apply Finset.sum_le_sum
+        intro σ hσ
+        exact treeProd_le_ofReal_x'Prod (μ := μ) (vbl := vbl) (A := A) (x := x)
+          (hLLL := hLLL) (hx'0 := hx'0) σ
+    _ = ∑ σ ∈ s, ENNReal.ofReal (x i / (1 - x i)) * ENNReal.ofReal (gwWeight vbl x σ) := by
+        refine Finset.sum_congr rfl ?_
+        intro σ hσ
+        have hroot : labelOf σ = i := labelOf_mem_gwFinsetHeight vbl i (N - 1) hσ
+        have hprop : Proper σ := proper_of_mem_gwFinsetHeight vbl i (N - 1) hσ
+        have hwit : IsWitnessTree vbl σ := witness_of_mem_gwFinsetHeight vbl i (N - 1) hσ
+        rw [x'Prod_eq_div_mul_gwWeight (vbl := vbl) (x := x) (hx₁ := hx₁) i hroot hprop hwit]
+        rw [ENNReal.ofReal_mul hdiv_nonneg]
+    _ = ENNReal.ofReal (x i / (1 - x i)) * ∑ σ ∈ s, ENNReal.ofReal (gwWeight vbl x σ) := by
+        rw [← Finset.mul_sum]
+    _ = ENNReal.ofReal (x i / (1 - x i)) * ENNReal.ofReal (∑ σ ∈ s, gwWeight vbl x σ) := by
+        rw [← ENNReal.ofReal_sum_of_nonneg]
+        intro σ hσ
+        exact hgw_nonneg σ
+    _ ≤ ENNReal.ofReal (x i / (1 - x i)) * ENNReal.ofReal (1 : ℝ) := by
+        exact mul_le_mul' le_rfl
+          (ENNReal.ofReal_le_ofReal (gwWeight_sum_le_one vbl x hx₀ hx1 i (N - 1)))
+    _ = ENNReal.ofReal (x i / (1 - x i)) := by
+        rw [ENNReal.ofReal_one, mul_one]
+
+end MainTheorem
 
 end MoserTardos
 
