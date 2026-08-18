@@ -64,6 +64,43 @@ resampled at each integer time before `R`, and `none` at and after `R`.
 * `log_eq_none_of_R_le`: the log is `none` at and after the stopping time.
 * `log_ne_none_iff_lt_R`: `log ω t ≠ none` exactly before the stopping time.
 
+## Measurability
+
+The `section Measurability` (second half of the file) carries the measurable-slice
+library the counting identity and the main theorem consume — 18 public statements:
+
+* `State.instMeasurableSpace`: the product measurable space on the state type.
+* `measurable_assign`: the assignment `ω ↦ assign ω c` is measurable (per-coordinate
+  `measurable_pi_lambda`/`measurable_pi_apply`).
+* `measurableSet_assign_mem`: `{ω | assign ω c ∈ A i}` is measurable (preimage under
+  `measurable_assign` + `hA`).
+* `measurableSet_Avail_eq`: `{ω | Avail vbl A ω c = S}` is measurable (biInter over `i`
+  + `by_cases i ∈ S` and the ω-free availability guard).
+* `measurableSet_Avail_nonempty`: `{ω | (Avail vbl A ω c).Nonempty}` is measurable
+  (biUnion over `i`).
+* `measurableSet_step_fst_eq`: `{ω | (step vbl A pick hpick ω c).1 = c'}` is
+  measurable (finite union over availability fibers `S`; the ω-free next-state
+  predicate is the supporting `advance`).
+* `count_succ_eq_step_fst`: the count at `t.succ` is the first component of the step at
+  the count at `t` (Fin.induction unfold + `run_snd_eq_step`).
+* `measurableSet_count_eq`: the count fibers `{ω | count vbl A pick hpick ω t = c}` are
+  measurable (Fin.induction: constant base, step = finite union of fibers).
+* `measurable_count`: the count at time `t` is measurable in the table.
+* `NoViolation_mono`/`lt_R_iff`: the freeze monotonicity of `NoViolation` in
+  `t ≤ s ≤ N`, and the `Fin`-time characterization `t.val < R ↔ t.val < N ∧ ∃ i,
+  assign ω (count ω t) ∈ A i` (the `t.val < N` conjunct handles the `t = N = R`
+  fallback corner).
+* `measurableSet_NoViolation`/`measurableSet_lt_R`/`measurableSet_R_lt_N`/
+  `measurableSet_R_eq`: the measurable stopping-time slices — no violation at `t`,
+  `t < R`, `R < N`, and `{R = N} = {R < N}ᶜ` via `R_le`.
+* `measurableSet_log_eq_some`: `{ω | log vbl A pick hpick ω t = some i}` is measurable —
+  the hard core (finite union over count fibers `c` and availability fibers `S` of
+  `{count ω t = c} ∩ {Avail ω c = ↑S} ∩ {t < R}` intersected with the ω-free
+  pick-condition `pick ⟨↑S, hS⟩ = i`).
+* `measurable_countLog`/`measurableSet_countLog_eq`: the padded-log count of event `i`
+  is measurable in the table, and its level sets `{ω | countLog … ω i = k}` are
+  measurable (preimage of the singleton `{k}`).
+
 ## References
 
 The one-step transition follows the Moser–Tardos notes, §4 ([moserTardos2010]).

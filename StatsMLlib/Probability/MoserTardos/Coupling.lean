@@ -44,6 +44,17 @@ and `coupling`.
 * `treeProfile_le_of_le`: the profile is antitone in the threshold.
 * `treeProfile_gt_of_depth_lt`: the profile inequality (deeper case) — for valid-path vertices
   at `depth p < depth q` sharing `j`, the shallow vertex's index is strictly larger.
+* `μN_map_rowTuple`/`μN_setOf_rowTuple`/`indepFun_rowTuple`/`μπ_cylinder_eq`/
+  `cylinder_witness`/`measurableSet_witness`/`check_vertex_measure`: the 40.2 glue
+  (G1–G6) — the marginal-of-restriction pushforward of `μN N μ` under an injective row
+  selection (G1) and its preimage-measure form (G3), the binary independence of two
+  disjoint row families (G2), the cylinder identity `μπ μ (cylinder S C) =
+  Measure.pi … C` (G6), the witness-set/cylinder agreement with `A a` and its
+  measurability (G5), and the per-vertex measure `μN N μ {vertex condition} =
+  μπ μ (A a)` (G4).
+* `checkSet_eq_vertices`: the τ-check set rewrites to the all-vertices conjunction —
+  `{ω | check vbl A hdet hN ω} = {ω | ∀ p, vertex condition at p}` (the first step of
+  the factorization).
 * `check_probability`: the measure of the τ-check equals the product of the event
   probabilities — `μN N μ {ω | check vbl A hdet hN ω} = treeProd (μ := μ) A τ` for
   good `τ` with `size τ ≤ N`.
@@ -1014,7 +1025,11 @@ private lemma μN_iInter_eq_prod {τ : WitnessTree ι} (hA : ∀ i, MeasurableSe
           rw [Finset.prod_insert hp_notmem]
   exact hmain (vertices τ).toFinset (by intro p hp; exact hp)
 
-/-! ## 40.2: the measure of the τ-check equals the product of the event probabilities -/
+/-! ## 40.2 machinery: the vertex-condition induction
+
+The induction scaffolding `check_probability` rests on: the List-to-Finset glue, the
+forest enumeration of the children's vertices, the per-vertex label factor, and the
+two-fold rewrite of the tree product over the vertex list. -/
 
 /-! ### List-to-Finset glue (hand-proved; `List.toFinset_flatMap` is absent from this mathlib) -/
 

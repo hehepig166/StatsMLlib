@@ -12,9 +12,9 @@ import StatsMLlib.Probability.MoserTardos.VariableModel
 This file develops the Galton–Watson weight of a witness tree used in the proof of the
 Moser–Tardos resampling bound: the per-label LLL multiplier `x'`, the structural vertex fold
 `x'Prod`, the branching weight `gwWeight` of (17.3), and the telescope identity collapsing it
-to the `x'`-fold (Lemma 17.1), and the finite set `treesFinset i N` of bounded proper
-witness trees. It hosts items 50.1–50.3: the telescope, the bounded-tree finiteness, and
-the canonical-tree sum bound `gwWeight_sum_le_one`.
+to the `x'`-fold (Lemma 17.1). It hosts items 50.1 and 50.3: the telescope and the
+canonical-tree sum bound `gwWeight_sum_le_one`. The 50.2 bounded-tree finiteness was
+superseded by the canonical domain `gwFinsetHeight` and removed (see the 50.3 section note).
 
 ## Main definitions
 
@@ -29,21 +29,25 @@ the canonical-tree sum bound `gwWeight_sum_le_one`.
 * `IsWitnessTree vbl`: every child label lies in `Γ⁺(parent)` (inclusive — the same-label
   `treeElig` disjunct lands in the `i ∈ insert i …` piece and is harmless for the
   telescope).
-* `fintypeProperSizeLE N`: a `Fintype` for the proper witness trees with at most `N`
-  vertices — the survey A §3.2 encoding, by induction on `N` (`Fintype.ofInjective`
-  into `ι × (Fin n → Option T)`, children padded with `none`).
-* `treesFintype i N`: a `Fintype` for `𝒯_i(N)`, the root-label restriction of
-  `fintypeProperSizeLE`.
-* `treesFinset i N`: the finite set `𝒯_i(N) := {τ // Proper τ ∧ size τ ≤ N ∧
-  labelOf τ = i}`.
 * `gwFinsetHeight vbl i h`: the finite set of canonical witness trees of height ≤ `h`
   rooted at `i` — children assembled from a child-label set `C ⊆ Γ⁺(i)` in `attach` order.
+  This is the canonical Galton–Watson domain every downstream item (60.1's counting
+  identity) sums over; it supersedes the 50.2 bounded-tree finset (removed).
 * `gwSumHeight vbl x i h`: the partial sum of `gwWeight` over `gwFinsetHeight vbl i h`.
 
 ## Main results
 
 * `gwWeight_telescope`: for a proper witness tree rooted at `i` with `x i ≠ 0` and all
   non-root labels nonzero, `gwWeight vbl x τ = ((1 - x i) / x i) * x'Prod vbl x τ`.
+* `gwWeight_nonneg`: the branching weight is nonnegative under `0 ≤ x j ≤ 1`.
+* `gwSumHeight_zero`: the height-0 sum is the rejected-neighbor product
+  `∏_{B ∈ Γ⁺(i)} (1 - x B)`.
+* `gwSumHeight_succ`: the height recurrence (the multinomial identity) —
+  `gwSumHeight vbl x i (h + 1) = ∏_{B ∈ Γ⁺(i)} ((1 - x B) + x B * gwSumHeight vbl x B h)`.
+* `gwSumHeight_le_one`: the height-`h` sum is at most 1 under the box bounds.
+* `labelOf_mem_gwFinsetHeight`/`proper_of_mem_gwFinsetHeight`/
+  `witness_of_mem_gwFinsetHeight`: the domain invariants — every member of
+  `gwFinsetHeight vbl i h` is rooted at `i`, proper, and a witness tree.
 * `gwWeight_sum_le_one`: under `0 ≤ x j ≤ 1`, the canonical Galton–Watson sum
   `∑_{τ ∈ gwFinsetHeight vbl i h} gwWeight vbl x τ` is at most 1 (via the height
   recurrence `gwSumHeight_succ` and the induction `gwSumHeight_le_one`).
@@ -55,8 +59,6 @@ The weight algebra follows the Moser–Tardos notes, §17 ([moserTardos2010]).
 
 set_option autoImplicit false
 set_option pp.unicode.fun true
-
-noncomputable section
 
 namespace MoserTardos
 
@@ -124,14 +126,6 @@ lemma size_le_sum_of_mem {cs : List (WitnessTree ι)} {c : WitnessTree ι}
     · exact Nat.le_add_right _ _
     · exact le_trans (ih hc) (Nat.le_add_left _ _)
 
-/-- Length of a children list is bounded by the size-sum (every size is positive). -/
-lemma length_le_sizeSum {cs : List (WitnessTree ι)} :
-    cs.length ≤ (cs.map size).sum := by
-  simpa [List.length_map] using List.length_le_sum_of_one_le (cs.map size) (by
-    intro i hi
-    rcases List.mem_map.mp hi with ⟨c, hc, rfl⟩
-    exact size_pos c)
-
 variable [DecidableEq ι] [DecidableEq κ] [Fintype ι]
 
 /-! ## The LLL multiplier, the vertex fold, and the branching weight -/
@@ -165,10 +159,12 @@ def IsWitnessTree (vbl : ι → Finset κ) : WitnessTree ι → Prop
 
 /-! ## The telescope -/
 
-/-- (17.3)→(17.2): the branching weight telescopes to the `x'`-fold. The
-hypotheses are the notes' assumptions: `τ` is proper and a witness tree (`C_τ(u) ⊆
-Γ⁺([u])`), `x i ≠ 0` (the division on the RHS), and `x j ≠ 0` for the non-root labels
-(the divisions in the inductive cancellation). -/
+/-- (17.3)→(17.2): the branching weight telescopes to the `x'`-fold. The hypotheses are
+the notes' assumptions: `τ` is proper and a witness tree (`C_τ(u) ⊆ Γ⁺([u])`), `x i ≠ 0`
+(the division on the RHS), and `x j ≠ 0` for the non-root labels (the divisions in the
+inductive cancellation). `hx0` is a proof-artifact hypothesis: notes Lemma 17.1 needs
+only `hxi`, and the stronger division-free identity `gwWeight_mul_x_eq` (Basic.lean,
+hypotheses `hroot`/`hprop`/`hwit` only) is the form the assembly in Basic.lean uses. -/
 theorem gwWeight_telescope {vbl : ι → Finset κ} {x : ι → ℝ} {i : ι} (hxi : x i ≠ 0)
     {τ : WitnessTree ι} (hroot : labelOf τ = i) (hprop : Proper τ) (hwit : IsWitnessTree vbl τ)
     (hx0 : ∀ ⦃j⦄, j ∈ labels τ → j ≠ i → x j ≠ 0) :
@@ -278,92 +274,6 @@ theorem gwWeight_telescope {vbl : ι → Finset κ} {x : ι → ℝ} {i : ι} (h
     · exact ihc
     · exact ihcs c' hc'
 
-/-! ## Fintype of bounded proper trees -/
-
-/-- Proper witness trees with at most `N` vertices form a finite type. The proof is the
-survey A §3.2 encoding, by induction on `N`: a tree of size ≤ n + 1 is its root label plus
-at most `n` children (each of size ≤ n), encoded into `ι × (Fin n → Option T)` by padding
-the children with `none`; injectivity via `List.ext_getElem?'` + `Option.some.inj`. -/
-@[implicit_reducible]
-def fintypeProperSizeLE (N : ℕ) :
-    Fintype {τ : WitnessTree ι // Proper τ ∧ size τ ≤ N} := by
-  induction N with
-  | zero =>
-    exact ⟨∅, by
-      rintro ⟨τ, _hτp, hτs⟩
-      rcases τ with ⟨_, cs⟩
-      simp [size_mk] at hτs⟩
-  | succ n ih =>
-    classical
-    let T := {t : WitnessTree ι // Proper t ∧ t.size ≤ n}
-    letI := ih
-    let f : {t : WitnessTree ι // Proper t ∧ t.size ≤ n + 1} → ι × (Fin n → Option T) :=
-      fun t => by
-        rcases t with ⟨τ, ht⟩
-        rcases τ with ⟨l, cs⟩
-        let childrenT : List T := cs.attach.map (fun c => (⟨c.1, by
-          have hle : size (mk l cs) ≤ n + 1 := ht.2
-          simp [size_mk] at hle
-          exact ⟨((proper_mk l cs).mp ht.1).2 c.1 c.2,
-            Nat.le_trans (size_le_sum_of_mem c.2) (by omega)⟩⟩ : T))
-        exact (l, fun k =>
-          if hk : k.1 < childrenT.length then some (childrenT.get ⟨k.1, hk⟩) else none)
-    have hf_injective : Function.Injective f := by
-      rintro ⟨t₁, ht₁⟩ ⟨t₂, ht₂⟩ h
-      rcases t₁ with ⟨l₁, cs₁⟩
-      rcases t₂ with ⟨l₂, cs₂⟩
-      simp [f] at h
-      rcases h with ⟨rfl, hpad⟩
-      have hlen₁ : cs₁.length ≤ n := by
-        have hle : size (mk l₁ cs₁) ≤ n + 1 := ht₁.2
-        simp [size_mk] at hle
-        exact le_trans length_le_sizeSum (by omega)
-      have hlen₂ : cs₂.length ≤ n := by
-        have hle : size (mk l₁ cs₂) ≤ n + 1 := ht₂.2
-        simp [size_mk] at hle
-        exact le_trans length_le_sizeSum (by omega)
-      have hcs : cs₁ = cs₂ := by
-        apply List.ext_getElem?'
-        intro i hi
-        have hi' : i < n := lt_of_lt_of_le hi (max_le hlen₁ hlen₂)
-        have e := congrFun hpad ⟨i, hi'⟩
-        by_cases hi₁ : i < cs₁.length
-        · have hi₂ : i < cs₂.length := by
-            by_contra hni
-            have : ¬ i < cs₂.length := hni
-            simp [hi₁, this] at e
-          rw [List.getElem?_eq_getElem hi₁, List.getElem?_eq_getElem hi₂]
-          exact congrArg Option.some (congrArg (fun t : T => t.1) (Option.some.inj (by
-            simpa [hi₁, hi₂] using e)))
-        · have hi₂ : ¬ i < cs₂.length := by
-            by_contra hi₂'
-            simp [hi₁, hi₂'] at e
-          simp [hi₁, hi₂]
-      apply Subtype.ext
-      exact congrArg (mk l₁) hcs
-    exact Fintype.ofInjective f hf_injective
-
-/-- Fintype of `𝒯_i(N)`: proper witness trees rooted at `i` with at most `N` vertices —
-the root-label restriction of `fintypeProperSizeLE` (one `Fintype.ofInjective` step). -/
-@[implicit_reducible]
-def treesFintype (i : ι) (N : ℕ) :
-    Fintype {τ : WitnessTree ι // Proper τ ∧ size τ ≤ N ∧ labelOf τ = i} := by
-  classical
-  letI : Fintype {τ : WitnessTree ι // Proper τ ∧ size τ ≤ N} := fintypeProperSizeLE N
-  let f : {τ : WitnessTree ι // Proper τ ∧ size τ ≤ N ∧ labelOf τ = i} →
-      {τ : WitnessTree ι // Proper τ ∧ size τ ≤ N} :=
-    fun τ => ⟨τ.1, ⟨τ.2.1, τ.2.2.1⟩⟩
-  have hf : Function.Injective f := by
-    intro a b h
-    apply Subtype.ext
-    simpa using congrArg Subtype.val h
-  exact Fintype.ofInjective f hf
-
-/-- The finite set `𝒯_i(N)` of proper witness trees rooted at `i` with at most `N`
-vertices. -/
-def treesFinset (i : ι) (N : ℕ) : Finset (WitnessTree ι) :=
-  (treesFintype i N).elems.map ⟨Subtype.val, Subtype.val_injective⟩
-
 /-! ## The canonical Galton–Watson tree domain and its sum (50.3)
 
 The bound `∑_{τ ∈ 𝒯_i(N)} gwWeight τ ≤ 1` is false over *all* ordered witness trees (each
@@ -371,19 +281,26 @@ unordered skeleton of branching `d` contributes `d!` trees of equal weight — s
 counterexample in the blueprint, 50.3 prep), so the sum ranges over `gwFinsetHeight`, the
 recursive finset of the trees the Γ⁺-indexed Galton–Watson process can produce: children
 assembled from a child-label set `C ⊆ Γ⁺(i)` in canonical `attach` order. The multinomial
-factorization of the height recurrence then holds by construction. -/
+factorization of the height recurrence then holds by construction.
+
+This canonical domain supersedes the 50.2 bounded-tree finset (`fintypeProperSizeLE` /
+`treesFintype` / `treesFinset`, the finite set `𝒯_i(N) := {τ // Proper τ ∧ size τ ≤ N ∧
+labelOf τ = i}`): the sum bound is false over `𝒯_i(N)` and no downstream item consumed
+it once the counting identity was re-shaped over `gwFinsetHeight` (60.1), so the 50.2
+chain was removed. -/
 
 /-- The canonical witness trees of height ≤ h rooted at i: one tree per child-label SET
-(children assembled from C ⊆ Γ⁺(i), ordered by `attach`). -/
-def gwFinsetHeight (vbl : ι → Finset κ) (i : ι) : ℕ → Finset (WitnessTree ι)
+(children assembled from C ⊆ Γ⁺(i), ordered by `attach`). Noncomputable via
+`Finset.toList` (the canonical child order). -/
+noncomputable def gwFinsetHeight (vbl : ι → Finset κ) (i : ι) : ℕ → Finset (WitnessTree ι)
   | 0 => {WitnessTree.mk i []}
   | h + 1 => (gammaPlus vbl i).powerset.biUnion (fun C =>
       (C.pi (fun B => gwFinsetHeight vbl B h)).image
         (fun f : ∀ B, B ∈ C → WitnessTree ι =>
           WitnessTree.mk i (C.attach.toList.map (fun x => f x.1 x.2))))
 
-/-- The Galton–Watson height-h partial sum. -/
-def gwSumHeight (vbl : ι → Finset κ) (x : ι → ℝ) (i : ι) (h : ℕ) : ℝ :=
+/-- The Galton–Watson height-h partial sum (noncomputable via `gwFinsetHeight`). -/
+noncomputable def gwSumHeight (vbl : ι → Finset κ) (x : ι → ℝ) (i : ι) (h : ℕ) : ℝ :=
   ∑ τ ∈ gwFinsetHeight vbl i h, gwWeight vbl x τ
 
 /-- Domain invariant: every member is rooted at i. -/
@@ -716,5 +633,3 @@ lemma gwWeight_sum_le_one (vbl : ι → Finset κ) (x : ι → ℝ) (hx0 : ∀ j
   simpa [gwSumHeight] using gwSumHeight_le_one vbl x hx0 hx1 i h
 
 end MoserTardos
-
-end

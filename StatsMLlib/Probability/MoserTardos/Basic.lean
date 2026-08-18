@@ -34,18 +34,32 @@ event `i` equals the sum over the canonical Galton–Watson domain
   most `h` lies in `gwFinsetHeight vbl (labelOf τ) h`.
 * `log_eq_some_iff_labelOf_T`: before the stopping time, the log resampled `i` exactly
   when the witness tree is rooted at `i`.
-* `countLog_eq_sum_card`: the counting identity (fiber-card form).
+* `countLog_eq_sum_card`: the counting identity (fiber-card form) — (60.1).
+* `canonLiftCert`: the path-certificate lift — a valid path in `canon τ` lifts to a
+  valid path in `τ` (the reindexed preimage; data-valued so the preservation lemmas
+  unfold it).
 * `check_canon` / `isGood_canon`: the τ-check and `IsGood` are invariant under the
   canonical form (properness is load-bearing — `canon` drops duplicate-label children).
+* `measurableSet_occ_canon`/`measurableSet_occ`/`aemeasurable_card_fiber`: the
+  measurable-occurrence block (`section MeasurableOccurrence`) — the per-time
+  canonical-occurrence set `{ω | t < R ω ∧ canon (T ω t) = σ}`, the occurrence event
+  `E_σ = {ω | ∃ t < R ω, canon (T ω t) = σ}`, and the a.e.-measurability of the fiber
+  size `#{t < R ω | canon (T ω t) = σ}` in the table — the surface the 60.2 lintegral
+  consumes.
 * `coupling_canon` / `occurrence_canon_le_treeProd`: the canonical coupling — the
-  canonical occurrence event is bounded by `treeProd A σ`.
+  canonical occurrence event is bounded by `treeProd A σ` (`coupling_canon` carries
+  `hN : size σ ≤ N`; `occurrence_canon_le_treeProd` is the uniform wrapper absorbing
+  `hN`).
 * `canon_T_injective`: two occurring trees with equal canonical forms have equal times.
-* `moserTardos_bound`: the main theorem — the expected number of resamplings of `i`
-  in the first `N` steps is at most `x i / (1 - x i)` under the LLL condition.
-* `moserTardos_total`: the total expected number of resamplings is at most the LLL sum
-  `∑ i, x i / (1 - x i)` (60.3).
-* `moserTardos_exists`: the constructive LLL — under the LLL condition some full
-  assignment avoids every bad event (60.5).
+* `moserTardos_bound`: the main theorem (60.2) — the expected number of resamplings of
+  `i` in the first `N` steps is at most `x i / (1 - x i)` under the LLL condition.
+* `moserTardos_total` (60.3) / `moserTardos_tail` (60.4): the total expected number of
+  resamplings is at most the LLL sum `∑ i, x i / (1 - x i)`, and the multiplicative
+  tail `(N : ℝ≥0∞) * μN N μ {R = N} ≤ ofReal (∑ i, x i / (1 - x i))`. Both live in
+  `section MainTheorem` with `moserTardos_bound`; the tail is the input of
+  `moserTardos_exists`.
+* `moserTardos_exists`: the constructive LLL (60.5, pick-free) — under the LLL
+  condition some full assignment avoids every bad event.
 -/
 
 set_option autoImplicit false
@@ -1673,7 +1687,7 @@ private lemma labels_canon {τ : WitnessTree ι} (hprop : Proper τ) :
     · exact ihc
     · exact ihcs c' hc'
 
-/-! ## (B) `canon_T_injective` (replaces the FALSE `T_size_eq`) -/
+/-! ## `canon_T_injective` (replaces the FALSE `T_size_eq`) -/
 
 omit [Inhabited ι] [Fintype ι] in
 /-- Re-derivation of WitnessTree.lean's private `length_filter_range_succ_lt` (30.6 glue,
@@ -1784,7 +1798,7 @@ private lemma fiber_card_le_one {ω : ΩN N Ω} (σ : WitnessTree ι) :
   exact canon_T_injective (vbl := vbl) (A := A) (pick := pick) (hpick := hpick)
     (Finset.mem_range.mp ha.1) (Finset.mem_range.mp hb.1) (ha.2.trans hb.2.symm)
 
-/-! ## (A cont.) The canonical coupling and its uniform wrapper -/
+/-! ## The canonical coupling and its uniform wrapper -/
 
 include hA hdet in
 omit [Fintype ι] in
@@ -1792,7 +1806,11 @@ omit [Fintype ι] in
 `∃ t < R, canon (T ω t) = σ` is bounded by `treeProd A σ`, for `σ` fitting the
 table. Proof shape: `by_cases IsGood vbl σ` — good: the occurrence ⊆ the
 `check`-event of `σ` via `occurrence_implies_check` + `check_canon` +
-`check_probability`; non-good: the event is empty via `T_isGood` + `isGood_canon`. -/
+`check_probability`; non-good: the event is empty via `T_isGood` + `isGood_canon`.
+The `hN : size σ ≤ N` hypothesis is exactly what the assembly does NOT have for
+`σ ∈ gwFinsetHeight vbl i (N - 1)` — the uniform wrapper `occurrence_canon_le_treeProd`
+absorbs it by `by_cases size σ ≤ N`; use the wrapper there and this lemma where `hN` is
+available. -/
 lemma coupling_canon {σ : WitnessTree ι} (hN : size σ ≤ N) :
     μN N μ {ω | ∃ t < R vbl A pick hpick ω, canon (T vbl A pick hpick ω t) = σ} ≤
       treeProd (μ := μ) A σ := by
@@ -1842,7 +1860,9 @@ omit [Fintype ι] in
 /-- The uniform wrapper (prep (3)): `by_cases size σ ≤ N` inside — `coupling_canon`,
 or the empty event (`size σ = size (canon (T t)) = size (T t) ≤ N` via `T_size_le_N`
 + `size_canon` under `(T_isGood …).1`). This is the per-`σ` bound the assembly chain
-consumes for `σ ∈ gwFinsetHeight vbl i (N-1)`, where `hN` is NOT available. -/
+consumes for `σ ∈ gwFinsetHeight vbl i (N-1)`, where `hN` is NOT available — the
+`hN`-carrying twin is `coupling_canon`, used where the caller can produce the size
+bound. -/
 lemma occurrence_canon_le_treeProd (σ : WitnessTree ι) :
     μN N μ {ω | ∃ t < R vbl A pick hpick ω, canon (T vbl A pick hpick ω t) = σ} ≤
       treeProd (μ := μ) A σ := by
@@ -1870,7 +1890,7 @@ lemma occurrence_canon_le_treeProd (σ : WitnessTree ι) :
       _ = 0 := measure_empty
       _ ≤ treeProd (μ := μ) A σ := by positivity
 
-/-! ## (C) Private ℝ/ENNReal bridges -/
+/-! ## Private ℝ/ENNReal bridges -/
 
 omit [Inhabited ι] [Fintype κ] in
 /-- Prep correction (2): the no-division replacement for 50.1's unusable
@@ -2069,14 +2089,19 @@ private lemma treeProd_le_ofReal_x'Prod (hx'0 : ∀ i, 0 ≤ x' vbl x i) (σ : W
     · exact ihc
     · exact ihcs c' hc'
 
-/-! ## (E) The headline -/
+/-! ## The headline -/
 
 /-- **THE MAIN THEOREM** (survey B F23, notes §15–18 Thm 5.1 = arXiv:0903.0544
 Thm 1.2): the expected number of resamplings of event `i` in the first `N` steps of
 the Moser–Tardos algorithm is at most `x i / (1 - x i)`, under the LLL condition
 `μπ μ (A i) ≤ ofReal (x' vbl x i)`. The bound is uniform over the choice rule `pick`
 (free by parametricity). All arithmetic on the right is ℝ inside `ENNReal.ofReal` —
-no ENNReal division occurs anywhere. -/
+no ENNReal division occurs anywhere.
+
+Requires `[Inhabited ι]` (the paper's m ≥ 1 setting): the statement is indexed by an
+explicit `i : ι` (uninstantiable at empty `ι`), and the proof route passes through the
+witness-tree machinery (`treeAt`'s padded dummy root `WitnessTree.mk (t, default) []`),
+which needs a default event label. -/
 theorem moserTardos_bound {N : ℕ} (Ω : κ → Type v) [∀ j, MeasurableSpace (Ω j)]
     (μ : ∀ j, Measure (Ω j)) [∀ j, IsProbabilityMeasure (μ j)]
     (vbl : ι → Finset κ) (A : ι → Set (Π j, Ω j)) (hA : ∀ i, MeasurableSet (A i))
@@ -2241,7 +2266,13 @@ expectation of the stopping time is at most the LLL sum `∑ i, x i / (1 - x i)`
 calc steps: `lintegral_congr` + the double-counting identity `R_eq_sum_countLog` +
 `Nat.cast_sum`; `lintegral_finsetSum' Finset.univ`; `Finset.sum_le_sum` + 60.2's
 `moserTardos_bound`; `ENNReal.ofReal_sum_of_nonneg`. Same explicit-binder pattern as
-`moserTardos_bound`. -/
+`moserTardos_bound`.
+
+Requires `[Inhabited ι]` (the paper's m ≥ 1 setting): the statement remains true at
+empty `ι` — `R ω = 0` for every `ω` there (time 0 already has no violated event,
+vacuously, so the stopping time is found, not the `N` fallback) — but the current proof
+route cannot discharge it without an inhabitant (the per-`i` bound `moserTardos_bound`
+plus `treeAt`'s dummy root `WitnessTree.mk (t, default) []`). -/
 theorem moserTardos_total {N : ℕ} (Ω : κ → Type v) [∀ j, MeasurableSpace (Ω j)]
     (μ : ∀ j, Measure (Ω j)) [∀ j, IsProbabilityMeasure (μ j)]
     (vbl : ι → Finset κ) (A : ι → Set (Π j, Ω j)) (hA : ∀ i, MeasurableSet (A i))
@@ -2284,7 +2315,13 @@ theorem moserTardos_total {N : ℕ} (Ω : κ → Type v) [∀ j, MeasurableSpace
 
 /-- The multiplicative Markov tail bound: the probability that the algorithm survives to
 time `N` (i.e. `R = N`), weighted by `N`, is at most the LLL sum `∑ i, x i / (1 - x i)`.
-True for all `N` (including `N = 0`, where the divided form is false). -/
+True for all `N` (including `N = 0`, where the divided form is false).
+
+Requires `[Inhabited ι]` (the paper's m ≥ 1 setting): the statement remains true at
+empty `ι` — `R ω = 0` for every `ω` (time 0 already has no violated event, vacuously),
+so `{ω | R ω = N}` is `∅` for `N > 0` and `Set.univ` for `N = 0`, giving LHS `0` in
+both cases — but the current proof route cannot discharge it without an inhabitant
+(via `moserTardos_total`, hence `treeAt`'s dummy root `WitnessTree.mk (t, default) []`). -/
 theorem moserTardos_tail {N : ℕ} (Ω : κ → Type v) [∀ j, MeasurableSpace (Ω j)]
     (μ : ∀ j, Measure (Ω j)) [∀ j, IsProbabilityMeasure (μ j)]
     (vbl : ι → Finset κ) (A : ι → Set (Π j, Ω j)) (hA : ∀ i, MeasurableSet (A i))
@@ -2342,15 +2379,15 @@ variable (hLLL : ∀ i, μπ μ (A i) ≤ ENNReal.ofReal
 variable (pick : {S : Set ι // S.Nonempty} → ι)
 variable (hpick : ∀ S, pick S ∈ S.1)
 
-/-- The constructive Lovász Local Lemma (Moser–Tardos): under the variable-model
-hypotheses, some full assignment avoids every bad event. The `σ` is exhibited by the
-algorithm's run at the stopping time: an execution of the resampling algorithm up to
-`N` steps, for any `N` above the LLL sum `∑ i, x i / (1 - x i)`, must stop strictly
-before `N` (the tail bound `moserTardos_tail` forces the stopping time `R` to be below
-`N` on a set of positive measure), and the assignment at the stopping time violates no
-bad event. This is the constructive companion of
+/-- The constructive Lovász Local Lemma (Moser–Tardos), pick-carrying variant: under
+the variable-model hypotheses, some full assignment avoids every bad event. The `σ` is
+exhibited by the algorithm's run at the stopping time: an execution of the resampling
+algorithm up to `N` steps, for any `N` above the LLL sum `∑ i, x i / (1 - x i)`, must
+stop strictly before `N` (the tail bound `moserTardos_tail` forces the stopping time
+`R` to be below `N` on a set of positive measure), and the assignment at the stopping
+time violates no bad event. This is the constructive companion of
 `LovaszLocal.lovaszLocalLemma_exists`. -/
-theorem moserTardos_exists (Ω : κ → Type v) [∀ j, MeasurableSpace (Ω j)]
+private lemma moserTardos_exists_pick (Ω : κ → Type v) [∀ j, MeasurableSpace (Ω j)]
     (μ : ∀ j, Measure (Ω j)) [∀ j, IsProbabilityMeasure (μ j)]
     (vbl : ι → Finset κ) (A : ι → Set (Π j, Ω j)) (hA : ∀ i, MeasurableSet (A i))
     (hdet : ∀ i, DeterminedBy (A i) (vbl i))
@@ -2390,6 +2427,58 @@ theorem moserTardos_exists (Ω : κ → Type v) [∀ j, MeasurableSpace (Ω j)]
   have hle : (N : ℝ≥0∞) ≤ ENNReal.ofReal s := by
     simpa [s] using htail
   exact (lt_irrefl (N : ℝ≥0∞)) (lt_of_le_of_lt hle hNlt)
+
+/-- The constructive Lovász Local Lemma (Moser–Tardos), pick-free variant carrying the
+section's `[Inhabited ι]` (the witness-tree route needs the inhabitant): the
+tie-breaking-independent instantiation of `moserTardos_exists_pick` with
+`Classical.choose`. The public `moserTardos_exists` below removes the inhabitant. -/
+private lemma moserTardos_exists_inhabited (Ω : κ → Type v) [∀ j, MeasurableSpace (Ω j)]
+    (μ : ∀ j, Measure (Ω j)) [∀ j, IsProbabilityMeasure (μ j)]
+    (vbl : ι → Finset κ) (A : ι → Set (Π j, Ω j)) (hA : ∀ i, MeasurableSet (A i))
+    (hdet : ∀ i, DeterminedBy (A i) (vbl i))
+    (x : ι → ℝ) (hx₀ : ∀ i, 0 ≤ x i) (hx₁ : ∀ i, x i < 1)
+    (hLLL : ∀ i, μπ μ (A i) ≤ ENNReal.ofReal
+      (x i * ∏ j ∈ (overlapGraph vbl).neighborFinset i, (1 - x j))) :
+    ∃ σ : Π j, Ω j, ∀ i, σ ∉ A i := by
+  exact moserTardos_exists_pick Ω μ vbl A hA hdet x hx₀ hx₁ hLLL
+    (fun S => Classical.choose S.2) (fun S => Classical.choose_spec S.2)
+
+omit instInhabitedι in
+/-- The constructive Lovász Local Lemma (Moser–Tardos): under the variable-model
+hypotheses, some full assignment avoids every bad event. The conclusion is
+tie-breaking-independent, so no `pick`/`hpick` choice function is required:
+`moserTardos_exists_pick` is instantiated with `Classical.choose`. The `σ` is exhibited
+by the algorithm's run at the stopping time: an execution of the resampling algorithm
+up to `N` steps, for any `N` above the LLL sum `∑ i, x i / (1 - x i)`, must stop
+strictly before `N` (the tail bound `moserTardos_tail` forces the stopping time `R` to
+be below `N` on a set of positive measure), and the assignment at the stopping time
+violates no bad event. This is the constructive companion of
+`LovaszLocal.lovaszLocalLemma_exists`.
+
+No `[Inhabited ι]` is required: the nonempty case calls the inhabitant-carrying
+`moserTardos_exists_inhabited` after `Classical.inhabited_of_nonempty`, and at empty `ι`
+the conclusion is vacuous (`∀ i, σ ∉ A i` holds for any `σ`), with `σ` built from the
+nonemptiness of each `Ω j` (`μ j` is a probability measure, so `μ j Set.univ = 1 > 0`). -/
+theorem moserTardos_exists (Ω : κ → Type v) [∀ j, MeasurableSpace (Ω j)]
+    (μ : ∀ j, Measure (Ω j)) [∀ j, IsProbabilityMeasure (μ j)]
+    (vbl : ι → Finset κ) (A : ι → Set (Π j, Ω j)) (hA : ∀ i, MeasurableSet (A i))
+    (hdet : ∀ i, DeterminedBy (A i) (vbl i))
+    (x : ι → ℝ) (hx₀ : ∀ i, 0 ≤ x i) (hx₁ : ∀ i, x i < 1)
+    (hLLL : ∀ i, μπ μ (A i) ≤ ENNReal.ofReal
+      (x i * ∏ j ∈ (overlapGraph vbl).neighborFinset i, (1 - x j))) :
+    ∃ σ : Π j, Ω j, ∀ i, σ ∉ A i := by
+  classical
+  by_cases hι : Nonempty ι
+  · letI : Inhabited ι := Classical.inhabited_of_nonempty hι
+    exact moserTardos_exists_inhabited Ω μ vbl A hA hdet x hx₀ hx₁ hLLL
+  · have hΩ : ∀ j, Nonempty (Ω j) := by
+      intro j
+      have h1 : (μ j) Set.univ = 1 :=
+        (show IsProbabilityMeasure (μ j) from inferInstance).measure_univ
+      have huniv : (Set.univ : Set (Ω j)).Nonempty :=
+        nonempty_of_measure_ne_zero (μ := μ j) (s := Set.univ) (by simp [h1])
+      exact Nonempty.intro (Classical.choose huniv)
+    refine ⟨fun j => Classical.choice (hΩ j), fun i => (hι ⟨i⟩).elim⟩
 
 end Exists
 

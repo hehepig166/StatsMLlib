@@ -15,6 +15,12 @@ runs against a **truncated resampling table** `ΩN N Ω` with `N + 1` rows per v
 cumulative-row convention of the notes §7: a variable resampled `s` times holds the value of
 row `s`, so an execution of up to `N` steps can reach row `N`).
 
+Truncation design: every result downstream is stated per truncation level `N` (the finite
+table, no infinite product). The per-`N` bound for all `N`, the per-`N` tail
+(`moserTardos_tail`, 60.4), and existence (60.5) are captured, but there is deliberately
+no `lim_N μN{R = N} = 0` / `E[R_∞] ≤ C` "terminates a.s." analogue — the paper's
+infinite-run statements are out of scope for this library.
+
 ## Main definitions
 
 * `ΩN N Ω`: the truncated resampling table — for every pair `(j, r)` of a variable `j : κ` and
