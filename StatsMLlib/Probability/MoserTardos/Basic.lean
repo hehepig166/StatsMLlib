@@ -48,6 +48,8 @@ universe u v
 open WitnessTree
 open scoped List
 open scoped BigOperators
+open MeasureTheory
+open scoped ENNReal
 
 /-! ## The canonical form of a witness tree -/
 
@@ -731,6 +733,301 @@ lemma countLog_eq_sum_card {ω : ΩN N Ω} (i : ι) :
         rw [hfiber σ hσ]
 
 end CountLogIdentity
+
+section MeasurableOccurrence
+
+variable {ι : Type u} [DecidableEq ι] [Inhabited ι] [Fintype ι]
+variable {κ : Type u} [DecidableEq κ] [Fintype κ]
+variable {Ω : κ → Type v} [∀ j, MeasurableSpace (Ω j)]
+variable {N : ℕ}
+variable (vbl : ι → Finset κ)
+variable (A : ι → Set (Π j, Ω j))
+variable (hA : ∀ i, MeasurableSet (A i))
+variable (pick : {S : Set ι // S.Nonempty} → ι)
+variable (hpick : ∀ S, pick S ∈ S.1)
+
+/-- Lift a finite log pattern `p : Fin (t + 1) → Option ι` to the ℕ-indexed log
+`treeAt` consumes (`treeAt … t` only scans `range t` plus the seed at `t`, so the `none`
+pad beyond `t + 1` is never read). -/
+private def extendPattern {t : ℕ} (p : Fin (t + 1) → Option ι) : ℕ → Option ι :=
+  fun u => if hu : u < t + 1 then p ⟨u, hu⟩ else none
+
+omit [DecidableEq ι] [Inhabited ι] [Fintype ι] in
+/-- `extendPattern` at times below `t + 1` recovers the pattern entry. -/
+private lemma extendPattern_of_lt {t : ℕ} (p : Fin (t + 1) → Option ι) {u : ℕ}
+    (hu : u < t + 1) : extendPattern p u = p ⟨u, hu⟩ := by
+  unfold extendPattern
+  rw [dif_pos hu]
+
+omit [Fintype ι] [Fintype κ] in
+/-- `treeAt` depends on the log only through its values at times `≤ t` (the fold over
+`List.range t` is congruent pointwise via `List.foldr_ext`; the seed at `t` via `h`). -/
+private lemma treeAt_congr {Λ₁ Λ₂ : ℕ → Option ι} {t : ℕ}
+    (h : ∀ s, s ≤ t → Λ₁ s = Λ₂ s) :
+    treeAt vbl Λ₁ t = treeAt vbl Λ₂ t := by
+  unfold treeAt
+  rw [h t (Nat.le_refl t)]
+  refine List.foldr_ext _ _ _ ?_
+  intro s hs b
+  change (match Λ₁ s with
+    | none => b
+    | some i => WitnessTree.attachBelow (treeElig vbl) (s, i) b) =
+    (match Λ₂ s with
+    | none => b
+    | some i => WitnessTree.attachBelow (treeElig vbl) (s, i) b)
+  rw [h s (Nat.le_of_lt (List.mem_range.mp hs))]
+
+include hA in
+/-- The set of tables where at time `t < R` the canonical occurring tree is `σ` is
+measurable: by_cases `t ≤ N` (empty beyond `N`); the main case is a finite union over log
+patterns `p : Fin (t + 1) → Option ι` of `⋂_{s ≤ t} {ω | log … ω s = p s}` intersected
+with the ω-free condition `p t ≠ none ∧ canon (forgetTime (treeAt vbl pℕ t)) = σ` (on the
+fiber `t < R ⟺ log ω t ≠ none` via `log_ne_none_iff_lt_R`; per-`s` fibers from
+`measurableSet_log_eq_some` and `{log = none} = {s < R}ᶜ`, plus the private
+treeAt-prefix congruence). -/
+theorem measurableSet_occ_canon {t : ℕ} (σ : WitnessTree ι) :
+    MeasurableSet {ω : ΩN N Ω |
+      t < R vbl A pick hpick ω ∧ canon (T vbl A pick hpick ω t) = σ} := by
+  classical
+  by_cases htN : t ≤ N
+  · have htN1 : t < N + 1 := Nat.lt_succ_of_le htN
+    have hset : {ω : ΩN N Ω |
+        t < R vbl A pick hpick ω ∧ canon (T vbl A pick hpick ω t) = σ} =
+        ⋃ p : Fin (t + 1) → Option ι,
+          (⋂ s : Fin (t + 1), {ω : ΩN N Ω | log vbl A pick hpick ω s.1 = p s}) ∩
+          (if p ⟨t, Nat.lt_succ_self t⟩ ≠ none ∧
+              canon (forgetTime (treeAt vbl (extendPattern p) t)) = σ then
+            (Set.univ : Set (ΩN N Ω)) else ∅) := by
+      ext ω
+      constructor
+      · intro hω
+        rcases hω with ⟨hR, hcan⟩
+        rw [Set.mem_iUnion]
+        refine ⟨fun s : Fin (t + 1) => log vbl A pick hpick ω s.1, ?_⟩
+        rw [Set.mem_inter_iff]
+        constructor
+        · rw [Set.mem_iInter]
+          intro s
+          change log vbl A pick hpick ω s.1 = log vbl A pick hpick ω s.1
+          rfl
+        · have hcond :
+              (fun s : Fin (t + 1) => log vbl A pick hpick ω s.1)
+                ⟨t, Nat.lt_succ_self t⟩ ≠ none ∧
+              canon (forgetTime (treeAt vbl
+                (extendPattern (fun s : Fin (t + 1) => log vbl A pick hpick ω s.1)) t)) = σ := by
+            constructor
+            · change log vbl A pick hpick ω t ≠ none
+              exact (log_ne_none_iff_lt_R (vbl := vbl) (A := A) (pick := pick) (hpick := hpick) ω
+                (t := t)).mpr hR
+            · have hcongr : treeAt vbl
+                  (extendPattern (fun s : Fin (t + 1) => log vbl A pick hpick ω s.1)) t =
+                treeAt vbl (log vbl A pick hpick ω) t := by
+                apply treeAt_congr
+                intro u hu
+                have hu' : u < t + 1 := Nat.lt_succ_of_le hu
+                rw [extendPattern_of_lt (fun s : Fin (t + 1) => log vbl A pick hpick ω s.1) hu']
+              calc
+                canon (forgetTime (treeAt vbl
+                    (extendPattern (fun s : Fin (t + 1) => log vbl A pick hpick ω s.1)) t))
+                    = canon (forgetTime (treeAt vbl (log vbl A pick hpick ω) t)) := by
+                      exact congrArg canon (congrArg forgetTime hcongr)
+                _ = canon (T vbl A pick hpick ω t) := rfl
+                _ = σ := hcan
+          rw [if_pos hcond]
+          exact Set.mem_univ ω
+      · intro hω
+        rw [Set.mem_iUnion] at hω
+        rcases hω with ⟨p, hpω⟩
+        rw [Set.mem_inter_iff] at hpω
+        rcases hpω with ⟨hfib, hif⟩
+        rw [Set.mem_iInter] at hfib
+        by_cases hcond : p ⟨t, Nat.lt_succ_self t⟩ ≠ none ∧
+            canon (forgetTime (treeAt vbl (extendPattern p) t)) = σ
+        · rw [if_pos hcond] at hif
+          have hlogt : log vbl A pick hpick ω t = p ⟨t, Nat.lt_succ_self t⟩ := by
+            simpa using hfib ⟨t, Nat.lt_succ_self t⟩
+          have hne : log vbl A pick hpick ω t ≠ none := by
+            rw [hlogt]
+            exact hcond.1
+          have hR : t < R vbl A pick hpick ω :=
+            (log_ne_none_iff_lt_R (vbl := vbl) (A := A) (pick := pick) (hpick := hpick) ω
+              (t := t)).mp hne
+          have hcongr : treeAt vbl (log vbl A pick hpick ω) t =
+              treeAt vbl (extendPattern p) t := by
+            apply treeAt_congr
+            intro u hu
+            have hu' : u < t + 1 := Nat.lt_succ_of_le hu
+            rw [extendPattern_of_lt p hu']
+            simpa using hfib ⟨u, hu'⟩
+          refine ⟨hR, ?_⟩
+          calc
+            canon (T vbl A pick hpick ω t)
+                = canon (forgetTime (treeAt vbl (log vbl A pick hpick ω) t)) := rfl
+            _ = canon (forgetTime (treeAt vbl (extendPattern p) t)) := by
+                exact congrArg canon (congrArg forgetTime hcongr)
+            _ = σ := hcond.2
+        · rw [if_neg hcond] at hif
+          exact False.elim hif
+    rw [hset]
+    haveI : Finite (Fin (t + 1) → Option ι) := Finite.of_fintype (Fin (t + 1) → Option ι)
+    haveI : Countable (Fin (t + 1) → Option ι) := Finite.to_countable
+    refine MeasurableSet.iUnion (fun p : Fin (t + 1) → Option ι => ?_)
+    refine MeasurableSet.inter ?_ ?_
+    · haveI : Finite (Fin (t + 1)) := Finite.of_fintype (Fin (t + 1))
+      haveI : Countable (Fin (t + 1)) := Finite.to_countable
+      refine MeasurableSet.iInter (fun s : Fin (t + 1) => ?_)
+      by_cases hs : p s = none
+      · rw [hs]
+        rw [show {ω : ΩN N Ω | log vbl A pick hpick ω s.1 = none} =
+            ({ω : ΩN N Ω | s.1 < R vbl A pick hpick ω})ᶜ from by
+          ext ω
+          constructor
+          · intro hlog
+            rw [Set.mem_compl_iff]
+            intro hmem
+            change s.1 < R vbl A pick hpick ω at hmem
+            exact ((log_ne_none_iff_lt_R (vbl := vbl) (A := A) (pick := pick) (hpick := hpick) ω
+              (t := s.1)).mpr hmem) hlog
+          · intro hmem
+            rw [Set.mem_compl_iff] at hmem
+            change ¬ s.1 < R vbl A pick hpick ω at hmem
+            exact log_eq_none_of_R_le (vbl := vbl) (A := A) (pick := pick) (hpick := hpick) ω
+              (Nat.le_of_not_gt hmem)]
+        exact (measurableSet_lt_R (vbl := vbl) (A := A) (pick := pick) (hpick := hpick) (hA := hA)
+          (t := ⟨s.1, Nat.lt_of_le_of_lt (Nat.le_of_lt_succ s.2) htN1⟩)).compl
+      · rcases hps : p s with _ | i
+        · exact False.elim (hs hps)
+        · exact measurableSet_log_eq_some (vbl := vbl) (A := A) (pick := pick) (hpick := hpick)
+            (hA := hA) (t := ⟨s.1, Nat.lt_of_le_of_lt (Nat.le_of_lt_succ s.2) htN1⟩) (i := i)
+    · by_cases hcond : p ⟨t, Nat.lt_succ_self t⟩ ≠ none ∧
+          canon (forgetTime (treeAt vbl (extendPattern p) t)) = σ
+      · rw [if_pos hcond]
+        exact MeasurableSet.univ
+      · rw [if_neg hcond]
+        exact MeasurableSet.empty
+  · have hset : {ω : ΩN N Ω |
+        t < R vbl A pick hpick ω ∧ canon (T vbl A pick hpick ω t) = σ} =
+        (∅ : Set (ΩN N Ω)) := by
+      ext ω
+      change (t < R vbl A pick hpick ω ∧ canon (T vbl A pick hpick ω t) = σ) ↔ False
+      constructor
+      · rintro ⟨hR, _⟩
+        exact htN (le_trans (Nat.le_of_lt hR) (R_le vbl A pick hpick ω))
+      · intro h
+        exact h.elim
+    rw [hset]
+    exact MeasurableSet.empty
+
+include hA in
+/-- The 60.2 `E_σ`: the set of tables where `σ` occurs as the canonical occurring tree
+before `R` is measurable (iUnion over `Fin N` of `measurableSet_occ_canon`, since
+`t < R ≤ N`). -/
+theorem measurableSet_occ (σ : WitnessTree ι) :
+    MeasurableSet {ω : ΩN N Ω |
+      ∃ t < R vbl A pick hpick ω, canon (T vbl A pick hpick ω t) = σ} := by
+  classical
+  have hset : {ω : ΩN N Ω |
+      ∃ t < R vbl A pick hpick ω, canon (T vbl A pick hpick ω t) = σ} =
+      ⋃ t : Fin N, {ω : ΩN N Ω |
+        t.1 < R vbl A pick hpick ω ∧ canon (T vbl A pick hpick ω t.1) = σ} := by
+    ext ω
+    constructor
+    · intro hω
+      rcases hω with ⟨t, htR, hcan⟩
+      rw [Set.mem_iUnion]
+      refine ⟨⟨t, Nat.lt_of_lt_of_le htR (R_le vbl A pick hpick ω)⟩, ?_⟩
+      change t < R vbl A pick hpick ω ∧ canon (T vbl A pick hpick ω t) = σ
+      exact ⟨htR, hcan⟩
+    · intro hω
+      rw [Set.mem_iUnion] at hω
+      rcases hω with ⟨t, ht⟩
+      change t.1 < R vbl A pick hpick ω ∧ canon (T vbl A pick hpick ω t.1) = σ at ht
+      exact ⟨t.1, ht.1, ht.2⟩
+  rw [hset]
+  haveI : Finite (Fin N) := Finite.of_fintype (Fin N)
+  haveI : Countable (Fin N) := Finite.to_countable
+  exact MeasurableSet.iUnion (fun t : Fin N =>
+    measurableSet_occ_canon (vbl := vbl) (A := A) (pick := pick) (hpick := hpick) (hA := hA)
+      (t := t.1) σ)
+
+include hA in
+/-- The fiber size of `t ↦ canon (T ω t)` over `t < R` is a.e.-measurable in the table
+(the ℕ-valued fiber count is measurable via the indicator-sum identity over `range N` +
+`Measurable.indicator` + `Finset.measurable_sum`, and the cast into `ℝ≥0∞` is measurable
+from the discrete measurable space on `ℕ`). -/
+theorem aemeasurable_card_fiber (μ : Measure (ΩN N Ω)) (σ : WitnessTree ι) :
+    AEMeasurable (fun ω =>
+      (((Finset.range (R vbl A pick hpick ω)).filter
+        (fun t => canon (T vbl A pick hpick ω t) = σ)).card : ℝ≥0∞)) μ := by
+  classical
+  let S (t : ℕ) : Set (ΩN N Ω) :=
+    {ω | t < R vbl A pick hpick ω ∧ canon (T vbl A pick hpick ω t) = σ}
+  have hS (t : ℕ) : MeasurableSet (S t) :=
+    measurableSet_occ_canon (vbl := vbl) (A := A) (pick := pick) (hpick := hpick) (hA := hA)
+      (t := t) σ
+  have hcard : Measurable (fun ω : ΩN N Ω =>
+      ((Finset.range (R vbl A pick hpick ω)).filter
+        (fun t => canon (T vbl A pick hpick ω t) = σ)).card) := by
+    have hfiber : Measurable (fun ω : ΩN N Ω =>
+        ∑ t ∈ Finset.range N, (S t).indicator (fun _ => (1 : ℕ)) ω) := by
+      refine Finset.measurable_sum (Finset.range N) ?_
+      intro t ht
+      exact Measurable.indicator measurable_const (hS t)
+    have hcongr : (fun ω : ΩN N Ω =>
+        ((Finset.range (R vbl A pick hpick ω)).filter
+          (fun t => canon (T vbl A pick hpick ω t) = σ)).card) =
+        (fun ω : ΩN N Ω => ∑ t ∈ Finset.range N,
+          (S t).indicator (fun _ => (1 : ℕ)) ω) := by
+      funext ω
+      calc
+        ((Finset.range (R vbl A pick hpick ω)).filter
+            (fun t => canon (T vbl A pick hpick ω t) = σ)).card
+            = ∑ t ∈ Finset.range (R vbl A pick hpick ω),
+                (if canon (T vbl A pick hpick ω t) = σ then (1 : ℕ) else 0) := by
+              rw [Finset.card_eq_sum_ones, Finset.sum_filter]
+        _ = ∑ t ∈ Finset.range (R vbl A pick hpick ω),
+                (if t < R vbl A pick hpick ω then
+                  (if canon (T vbl A pick hpick ω t) = σ then (1 : ℕ) else 0) else 0) := by
+              apply Finset.sum_congr rfl
+              intro t ht
+              rw [if_pos (Finset.mem_range.mp ht)]
+        _ = ∑ t ∈ Finset.range N,
+                (if t < R vbl A pick hpick ω then
+                  (if canon (T vbl A pick hpick ω t) = σ then (1 : ℕ) else 0) else 0) := by
+              rw [Finset.sum_subset
+                (show Finset.range (R vbl A pick hpick ω) ⊆ Finset.range N from by
+                intro t ht
+                rw [Finset.mem_range] at ht ⊢
+                exact Nat.lt_of_lt_of_le ht (R_le vbl A pick hpick ω))]
+              intro t htN htR
+              rw [if_neg (mt (Finset.mem_range.mpr) htR)]
+        _ = ∑ t ∈ Finset.range N, (S t).indicator (fun _ => (1 : ℕ)) ω := by
+              apply Finset.sum_congr rfl
+              intro t ht
+              unfold Set.indicator
+              by_cases hR : t < R vbl A pick hpick ω
+              · rw [if_pos hR]
+                by_cases hcan : canon (T vbl A pick hpick ω t) = σ
+                · rw [if_pos hcan, if_pos ?_]
+                  change t < R vbl A pick hpick ω ∧ canon (T vbl A pick hpick ω t) = σ
+                  exact ⟨hR, hcan⟩
+                · rw [if_neg hcan, if_neg ?_]
+                  intro hmem
+                  change t < R vbl A pick hpick ω ∧ canon (T vbl A pick hpick ω t) = σ at hmem
+                  exact hcan hmem.2
+              · rw [if_neg hR, if_neg ?_]
+                intro hmem
+                change t < R vbl A pick hpick ω ∧ canon (T vbl A pick hpick ω t) = σ at hmem
+                exact hR hmem.1
+    rw [hcongr]
+    exact hfiber
+  have hcast : Measurable (fun n : ℕ => (n : ℝ≥0∞)) := by
+    intro s hs
+    change True
+    trivial
+  exact (hcast.comp hcard).aemeasurable
+
+end MeasurableOccurrence
 
 end MoserTardos
 
