@@ -44,6 +44,8 @@ event `i` equals the sum over the canonical Galton–Watson domain
   in the first `N` steps is at most `x i / (1 - x i)` under the LLL condition.
 * `moserTardos_total`: the total expected number of resamplings is at most the LLL sum
   `∑ i, x i / (1 - x i)` (60.3).
+* `moserTardos_exists`: the constructive LLL — under the LLL condition some full
+  assignment avoids every bad event (60.5).
 -/
 
 set_option autoImplicit false
@@ -2318,6 +2320,78 @@ theorem moserTardos_tail {N : ℕ} (Ω : κ → Type v) [∀ j, MeasurableSpace 
             (hLLL := hLLL) (pick := pick) (hpick := hpick)
 
 end MainTheorem
+
+/-! ## Existence of an avoiding assignment (60.5) -/
+
+section Exists
+
+variable {ι : Type u} [instDecidableEqι : DecidableEq ι] [instInhabitedι : Inhabited ι]
+  [Fintype ι]
+variable {κ : Type u} [DecidableEq κ] [Fintype κ]
+variable {Ω : κ → Type v} [∀ j, MeasurableSpace (Ω j)]
+variable (μ : ∀ j, Measure (Ω j)) [∀ j, IsProbabilityMeasure (μ j)]
+variable (vbl : ι → Finset κ)
+variable (A : ι → Set (Π j, Ω j))
+variable (hA : ∀ i, MeasurableSet (A i))
+variable (hdet : ∀ i, DeterminedBy (A i) (vbl i))
+variable (x : ι → ℝ)
+variable (hx₀ : ∀ i, 0 ≤ x i)
+variable (hx₁ : ∀ i, x i < 1)
+variable (hLLL : ∀ i, μπ μ (A i) ≤ ENNReal.ofReal
+  (x i * ∏ j ∈ (overlapGraph vbl).neighborFinset i, (1 - x j)))
+variable (pick : {S : Set ι // S.Nonempty} → ι)
+variable (hpick : ∀ S, pick S ∈ S.1)
+
+/-- The constructive Lovász Local Lemma (Moser–Tardos): under the variable-model
+hypotheses, some full assignment avoids every bad event. The `σ` is exhibited by the
+algorithm's run at the stopping time: an execution of the resampling algorithm up to
+`N` steps, for any `N` above the LLL sum `∑ i, x i / (1 - x i)`, must stop strictly
+before `N` (the tail bound `moserTardos_tail` forces the stopping time `R` to be below
+`N` on a set of positive measure), and the assignment at the stopping time violates no
+bad event. This is the constructive companion of
+`LovaszLocal.lovaszLocalLemma_exists`. -/
+theorem moserTardos_exists (Ω : κ → Type v) [∀ j, MeasurableSpace (Ω j)]
+    (μ : ∀ j, Measure (Ω j)) [∀ j, IsProbabilityMeasure (μ j)]
+    (vbl : ι → Finset κ) (A : ι → Set (Π j, Ω j)) (hA : ∀ i, MeasurableSet (A i))
+    (hdet : ∀ i, DeterminedBy (A i) (vbl i))
+    (x : ι → ℝ) (hx₀ : ∀ i, 0 ≤ x i) (hx₁ : ∀ i, x i < 1)
+    (hLLL : ∀ i, μπ μ (A i) ≤ ENNReal.ofReal
+      (x i * ∏ j ∈ (overlapGraph vbl).neighborFinset i, (1 - x j)))
+    (pick : {S : Set ι // S.Nonempty} → ι) (hpick : ∀ S, pick S ∈ S.1) :
+    ∃ σ : Π j, Ω j, ∀ i, σ ∉ A i := by
+  classical
+  let s := ∑ i, x i / (1 - x i)
+  have hs₀ : 0 ≤ s :=
+    Finset.sum_nonneg fun i _ => div_nonneg (hx₀ i) (sub_nonneg.mpr (le_of_lt (hx₁ i)))
+  rcases exists_nat_gt s with ⟨N, hsN⟩
+  have hNpos : 0 < N := by
+    exact_mod_cast lt_of_le_of_lt hs₀ hsN
+  have hNlt : ENNReal.ofReal s < (N : ℝ≥0∞) := by
+    exact (ENNReal.ofReal_lt_natCast (n := N) (Nat.ne_of_gt hNpos)).2 hsN
+  by_contra h
+  push Not at h
+  have hR : ∀ ω : ΩN N Ω, R vbl A pick hpick ω = N := by
+    intro ω
+    unfold R
+    split_ifs with hf
+    · exfalso
+      rcases hf with ⟨t, ht⟩
+      rcases ht with ⟨htlt, hnv⟩
+      obtain ⟨i, hi⟩ := h (assign ω (count vbl A pick hpick ω ⟨t, htlt⟩))
+      exact (hnv i) hi
+    · rfl
+  have htail := moserTardos_tail (N := N) (Ω := Ω) (μ := μ) (vbl := vbl) (A := A)
+    (hA := hA) (hdet := hdet) (x := x) (hx₀ := hx₀) (hx₁ := hx₁) (hLLL := hLLL)
+    (pick := pick) (hpick := hpick)
+  have hset : {ω : ΩN N Ω | R vbl A pick hpick ω = N} = Set.univ := by
+    ext ω
+    simp [hR ω]
+  rw [hset] at htail
+  have hle : (N : ℝ≥0∞) ≤ ENNReal.ofReal s := by
+    simpa [s] using htail
+  exact (lt_irrefl (N : ℝ≥0∞)) (lt_of_le_of_lt hle hNlt)
+
+end Exists
 
 end MoserTardos
 
