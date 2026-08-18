@@ -42,6 +42,8 @@ event `i` equals the sum over the canonical Galton–Watson domain
 * `canon_T_injective`: two occurring trees with equal canonical forms have equal times.
 * `moserTardos_bound`: the main theorem — the expected number of resamplings of `i`
   in the first `N` steps is at most `x i / (1 - x i)` under the LLL condition.
+* `moserTardos_total`: the total expected number of resamplings is at most the LLL sum
+  `∑ i, x i / (1 - x i)` (60.3).
 -/
 
 set_option autoImplicit false
@@ -1074,7 +1076,8 @@ deliberately NOT stubbed — the Proof agent designed the lift machinery
 
 section MainTheorem
 
-variable {ι : Type u} [DecidableEq ι] [Inhabited ι] [Fintype ι]
+variable {ι : Type u} [instDecidableEqι : DecidableEq ι] [instInhabitedι : Inhabited ι]
+  [Fintype ι]
 variable {κ : Type u} [DecidableEq κ] [Fintype κ]
 variable {Ω : κ → Type v} [∀ j, MeasurableSpace (Ω j)]
 variable (μ : ∀ j, Measure (Ω j)) [∀ j, IsProbabilityMeasure (μ j)]
@@ -2171,6 +2174,111 @@ theorem moserTardos_bound {N : ℕ} (Ω : κ → Type v) [∀ j, MeasurableSpace
           (ENNReal.ofReal_le_ofReal (gwWeight_sum_le_one vbl x hx₀ hx1 i (N - 1)))
     _ = ENNReal.ofReal (x i / (1 - x i)) := by
         rw [ENNReal.ofReal_one, mul_one]
+
+include instInhabitedι in
+omit [(j : κ) → MeasurableSpace (Ω j)] [DecidableEq κ] [Fintype κ] in
+/-- The double-counting identity: the stopping time equals the sum of the per-variable
+resample counts (each step resamples exactly one variable, counted by exactly one
+`countLog`). `Finset.card_eq_sum_card_fiberwise` with `s = {t < N | log ω t ≠ none}`,
+`t = univ`, `f t = (log ω t).getD default`; glue (a) `s = range (R ω)` via
+`log_ne_none_iff_lt_R` + `R_le` + `Finset.card_range`, glue (b) per-`i` fiber equality
+via `Option.some_ne_none` + `getD`/case-split simp. -/
+private lemma R_eq_sum_countLog (ω : ΩN N Ω) :
+    R vbl A pick hpick ω = ∑ i, countLog (log vbl A pick hpick) ω i := by
+  let s : Finset ℕ := (Finset.range N).filter (fun t => log vbl A pick hpick ω t ≠ none)
+  have hs : s = Finset.range (R vbl A pick hpick ω) := by
+    apply Finset.ext; intro t
+    simp only [s, Finset.mem_filter, Finset.mem_range]
+    constructor
+    · intro h
+      exact (log_ne_none_iff_lt_R vbl A pick hpick ω).mp h.2
+    · intro ht
+      exact ⟨Nat.lt_of_lt_of_le ht (R_le vbl A pick hpick ω),
+        (log_ne_none_iff_lt_R vbl A pick hpick ω).mpr ht⟩
+  have hfiber : ∀ i, (s.filter (fun t => (log vbl A pick hpick ω t).getD default = i)) =
+      (Finset.range N).filter (fun t => log vbl A pick hpick ω t = some i) := by
+    intro i
+    apply Finset.ext; intro t
+    simp only [s, Finset.mem_filter]
+    constructor
+    · intro h
+      rcases h with ⟨⟨htm, hne⟩, hi⟩
+      refine ⟨htm, ?_⟩
+      cases hx : log vbl A pick hpick ω t with
+      | none => exact (hne hx).elim
+      | some a =>
+          rw [hx] at hi
+          change a = i at hi
+          rw [hi]
+    · intro h
+      rcases h with ⟨htm, heq⟩
+      refine ⟨⟨htm, ?_⟩, ?_⟩
+      · intro hnone
+        rw [hnone] at heq
+        cases heq
+      · rw [heq]
+        rfl
+  calc
+    R vbl A pick hpick ω
+        = (Finset.range (R vbl A pick hpick ω)).card := (Finset.card_range _).symm
+    _ = s.card := by rw [hs]
+    _ = ∑ i, (s.filter (fun t => (log vbl A pick hpick ω t).getD default = i)).card := by
+        rw [Finset.card_eq_sum_card_fiberwise (s := s) (t := Finset.univ)
+          (f := fun t => (log vbl A pick hpick ω t).getD default)]
+        intro t ht
+        exact Finset.mem_univ _
+    _ = ∑ i, countLog (log vbl A pick hpick) ω i := by
+        refine Finset.sum_congr rfl ?_
+        intro i hi
+        rw [hfiber i]
+        rfl
+
+include instInhabitedι instDecidableEqι in
+/-- **The total expected number of resamplings** (survey B F24, blueprint 60.3): the
+expectation of the stopping time is at most the LLL sum `∑ i, x i / (1 - x i)`. Four
+calc steps: `lintegral_congr` + the double-counting identity `R_eq_sum_countLog` +
+`Nat.cast_sum`; `lintegral_finsetSum' Finset.univ`; `Finset.sum_le_sum` + 60.2's
+`moserTardos_bound`; `ENNReal.ofReal_sum_of_nonneg`. Same explicit-binder pattern as
+`moserTardos_bound`. -/
+theorem moserTardos_total {N : ℕ} (Ω : κ → Type v) [∀ j, MeasurableSpace (Ω j)]
+    (μ : ∀ j, Measure (Ω j)) [∀ j, IsProbabilityMeasure (μ j)]
+    (vbl : ι → Finset κ) (A : ι → Set (Π j, Ω j)) (hA : ∀ i, MeasurableSet (A i))
+    (hdet : ∀ i, DeterminedBy (A i) (vbl i))
+    (x : ι → ℝ) (hx₀ : ∀ i, 0 ≤ x i) (hx₁ : ∀ i, x i < 1)
+    (hLLL : ∀ i, μπ μ (A i) ≤ ENNReal.ofReal
+      (x i * ∏ j ∈ (overlapGraph vbl).neighborFinset i, (1 - x j)))
+    (pick : {S : Set ι // S.Nonempty} → ι) (hpick : ∀ S, pick S ∈ S.1) :
+    ∫⁻ ω : ΩN N Ω, (R vbl A pick hpick ω : ℝ≥0∞) ∂ μN N μ
+      ≤ ENNReal.ofReal (∑ i, x i / (1 - x i)) := by
+  calc
+    ∫⁻ ω : ΩN N Ω, (R vbl A pick hpick ω : ℝ≥0∞) ∂ μN N μ
+        = ∫⁻ ω : ΩN N Ω,
+            (∑ i, (countLog (log vbl A pick hpick) ω i : ℝ≥0∞)) ∂ μN N μ := by
+          apply lintegral_congr
+          intro ω
+          rw [R_eq_sum_countLog (vbl := vbl) (A := A) (pick := pick) (hpick := hpick) ω]
+          rw [Nat.cast_sum]
+    _ = ∑ i, ∫⁻ ω : ΩN N Ω,
+            (countLog (log vbl A pick hpick) ω i : ℝ≥0∞) ∂ μN N μ := by
+          rw [lintegral_finsetSum' Finset.univ
+            (f := fun i ω => (countLog (log vbl A pick hpick) ω i : ℝ≥0∞))]
+          intro i hi
+          have hcast : Measurable (fun n : ℕ => (n : ℝ≥0∞)) := by
+            intro s hs
+            change True
+            trivial
+          exact (hcast.comp (measurable_countLog (vbl := vbl) (A := A) (hA := hA)
+            (pick := pick) (hpick := hpick) (N := N) (i := i))).aemeasurable
+    _ ≤ ∑ i, ENNReal.ofReal (x i / (1 - x i)) := by
+          refine Finset.sum_le_sum ?_
+          intro i hi
+          exact moserTardos_bound (N := N) (Ω := Ω) (μ := μ) (vbl := vbl) (A := A)
+            (hA := hA) (hdet := hdet) (x := x) (hx₀ := hx₀) (hx₁ := hx₁)
+            (hLLL := hLLL) (pick := pick) (hpick := hpick) (i := i)
+    _ = ENNReal.ofReal (∑ i, x i / (1 - x i)) := by
+          rw [← ENNReal.ofReal_sum_of_nonneg]
+          intro i hi
+          exact div_nonneg (hx₀ i) (sub_nonneg.mpr (le_of_lt (hx₁ i)))
 
 end MainTheorem
 
